@@ -1,14 +1,5 @@
-
 print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Defaults: Surface | Speed 22 | Delay 0.5 | Spread | AutoFarm ON | Hop if >8")
-
-pcall(function()
-    game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "MM2 Farm",
-        Text = "Script loaded",
-        Duration = 6
-    })
-end)
+print("[mm2 coins farm] Place-gate | Surface only | lightweight ON")
 
 -- =========================================================
 -- (SERVICES)
@@ -22,59 +13,116 @@ local RPS = game:GetService("ReplicatedStorage")
 local LG = game:GetService("Lighting")
 local UIS = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local lp = P.LocalPlayer
 local pg = lp:WaitForChild("PlayerGui")
 
 -- =========================================================
--- (LOADING SCREEN HIDE - force full hide)
+-- (PLACE GATE) - no GUI until we are in the hidden place
 -- =========================================================
-local ReplicatedFirst = game:GetService("ReplicatedFirst")
+local MAIN_PLACE_ID = 142823291
+local HIDDEN_ID = 80469437126309
+local PLACE_ID = game.PlaceId
+
+if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= HIDDEN_ID then
+    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only works in MM2 main or hidden.")
+    print("[mm2 coins farm] Script stopped.")
+    return
+end
+
+if PLACE_ID == MAIN_PLACE_ID then
+    -- Main MM2: teleport to hidden only. Do NOT create GUI (avoids lag).
+    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI)...")
+    pcall(function()
+        ReplicatedFirst:RemoveDefaultLoadingScreen()
+    end)
+
+    local function tryTeleport()
+        local httpRequest = (syn and syn.request)
+            or (http and http.request)
+            or http_request
+            or request
+
+        if httpRequest then
+            local cursor = ""
+            for _ = 1, 6 do
+                local url = "https://games.roblox.com/v1/games/" .. tostring(HIDDEN_ID)
+                    .. "/servers/Public?sortOrder=Asc&limit=100"
+                if cursor ~= "" then
+                    url = url .. "&cursor=" .. HS:UrlEncode(cursor)
+                end
+                local ok, res = pcall(function()
+                    return httpRequest({Url = url, Method = "GET"})
+                end)
+                if ok and res and res.Body then
+                    local ok2, data = pcall(function() return HS:JSONDecode(res.Body) end)
+                    if ok2 and type(data) == "table" and type(data.data) == "table" then
+                        for _, server in ipairs(data.data) do
+                            local playing = tonumber(server.playing)
+                            local id = server.id
+                            if id and playing ~= nil and playing < 6 then
+                                local tpOk, tpErr = pcall(function()
+                                    TeleportService:TeleportToPlaceInstance(HIDDEN_ID, id, lp)
+                                end)
+                                if tpOk then
+                                    print("[mm2 coins farm] TeleportToPlaceInstance OK -> hidden server", id, "players~", playing)
+                                    return true
+                                else
+                                    print("[mm2 coins farm] TeleportToPlaceInstance FAILED:", tostring(tpErr))
+                                end
+                            end
+                        end
+                        if data.nextPageCursor and data.nextPageCursor ~= "" then
+                            cursor = data.nextPageCursor
+                        else
+                            break
+                        end
+                    end
+                end
+                task.wait(0.12)
+            end
+        end
+
+        local tpOk, tpErr = pcall(function()
+            TeleportService:Teleport(HIDDEN_ID, lp)
+        end)
+        if tpOk then
+            print("[mm2 coins farm] Teleport(HIDDEN_ID) requested OK")
+            return true
+        end
+        print("[mm2 coins farm] Teleport FAILED:", tostring(tpErr))
+        return false
+    end
+
+    if not tryTeleport() then
+        print("[mm2 coins farm] Could not teleport to hidden place. Rejoin MM2 or try again.")
+    end
+    -- Stop here: no farm, no GUI on main place
+    return
+end
+
+-- From here: ONLY hidden place (80469437126309)
+print("[mm2 coins farm] Hidden place confirmed. Loading farm + GUI...")
+pcall(function()
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "MM2 Farm",
+        Text = "Hidden place - farm loading",
+        Duration = 5
+    })
+end)
+
+local isHidden = true
+local CURRENT_PLACE = game.PlaceId
+
+-- =========================================================
+-- (LOADING SCREEN HIDE)
+-- =========================================================
 pcall(function()
     ReplicatedFirst:RemoveDefaultLoadingScreen()
 end)
 
 task.spawn(function()
-    local keepName = {
-        mm2FarmLight = true,
-        mm2Farm = true,
-        Auth = true,
-    }
-
-    local function isProbablyLoading(g)
-        if not g or not g:IsA("ScreenGui") then return false end
-        if keepName[g.Name] then return false end
-        local n = string.lower(g.Name)
-        if n:find("load") or n:find("intro") or n:find("transition")
-            or n:find("fade") or n:find("splash") or n:find("cover")
-            or n:find("curtain") or n:find("black") or n:find("waiting")
-            or n:find("connect") or n:find("teleport") then
-            return true
-        end
-        -- Fullscreen almost-opaque frame = loading overlay
-        for _, d in ipairs(g:GetDescendants()) do
-            if d:IsA("Frame") or d:IsA("ImageLabel") then
-                local ok, size = pcall(function() return d.AbsoluteSize end)
-                if ok and size and size.X > 400 and size.Y > 300 then
-                    local bgT = 1
-                    pcall(function() bgT = d.BackgroundTransparency end)
-                    local imgT = 1
-                    pcall(function()
-                        if d:IsA("ImageLabel") then imgT = d.ImageTransparency end
-                    end)
-                    if bgT < 0.35 or imgT < 0.35 then
-                        local dn = string.lower(d.Name)
-                        if dn:find("load") or dn:find("fade") or dn:find("splash")
-                            or dn:find("cover") or dn:find("bg") or dn:find("background")
-                            or dn == "frame" or dn == "main" then
-                            return true
-                        end
-                    end
-                end
-            end
-        end
-        return false
-    end
-
+    local keepName = { mm2FarmLight = true, mm2Farm = true }
     local function stripGui(g)
         pcall(function() g.Enabled = false end)
         for _, d in ipairs(g:GetDescendants()) do
@@ -82,20 +130,12 @@ task.spawn(function()
                 if d:IsA("GuiObject") then
                     d.Visible = false
                     d.BackgroundTransparency = 1
-                    if d:IsA("ImageLabel") or d:IsA("ImageButton") then
-                        d.ImageTransparency = 1
-                    end
-                    if d:IsA("TextLabel") or d:IsA("TextButton") then
-                        d.TextTransparency = 1
-                        d.TextStrokeTransparency = 1
-                    end
                 end
             end)
         end
+        pcall(function() g:Destroy() end)
     end
-
-    -- First 12s: aggressively kill loading overlays every frame-ish
-    local tEnd = tick() + 12
+    local tEnd = tick() + 10
     while tick() < tEnd do
         pcall(function() ReplicatedFirst:RemoveDefaultLoadingScreen() end)
         local gui = lp:FindFirstChild("PlayerGui") or pg
@@ -105,114 +145,19 @@ task.spawn(function()
                     if keepName[g.Name] then
                         g.Enabled = true
                         g.DisplayOrder = 999999
-                        g.IgnoreGuiInset = true
-                    elseif isProbablyLoading(g) then
-                        stripGui(g)
-                        pcall(function() g:Destroy() end)
+                    else
+                        local n = string.lower(g.Name)
+                        if n:find("load") or n:find("intro") or n:find("fade") or n:find("splash") then
+                            stripGui(g)
+                        end
                     end
                 end
             end
         end
-        task.wait(0.1)
-    end
-
-    -- Extra 8s: only strip remaining load-named guis (don't touch game HUD forever)
-    local tEnd2 = tick() + 8
-    while tick() < tEnd2 do
-        local gui = lp:FindFirstChild("PlayerGui") or pg
-        if gui then
-            for _, g in ipairs(gui:GetChildren()) do
-                if g:IsA("ScreenGui") and not keepName[g.Name] then
-                    local n = string.lower(g.Name)
-                    if n:find("load") or n:find("intro") or n:find("fade") or n:find("splash") then
-                        stripGui(g)
-                    end
-                end
-            end
-        end
-        task.wait(0.25)
+        task.wait(0.15)
     end
 end)
 
--- Farm-only: no transfer | teleports to hidden place if not already there
-
--- =========================================================
--- (PLACE IDS)
--- =========================================================
-local HIDDEN_ID = 80469437126309
-local PLACE_ID = game.PlaceId
-local isHidden = (game.PlaceId == HIDDEN_ID)
-local CURRENT_PLACE = game.PlaceId
-
--- =========================================================
--- (HIDDEN PLACE TELEPORT - small server)
--- Runs once: if not on hidden place, hop to a low-player instance there
--- =========================================================
-task.spawn(function()
-    if not game:IsLoaded() then
-        game.Loaded:Wait()
-    end
-    if game.PlaceId == HIDDEN_ID then
-        return
-    end
-
-    local httpRequest = (syn and syn.request)
-        or (http and http.request)
-        or http_request
-        or request
-    if not httpRequest then
-        -- fallback: plain teleport to place (any server)
-        pcall(function()
-            TeleportService:Teleport(HIDDEN_ID, lp)
-        end)
-        return
-    end
-
-    local function findSmallHidden()
-        local cursor = ""
-        for _ = 1, 8 do
-            local url = "https://games.roblox.com/v1/games/" .. tostring(HIDDEN_ID)
-                .. "/servers/Public?sortOrder=Asc&limit=100"
-            if cursor ~= "" then
-                url = url .. "&cursor=" .. HS:UrlEncode(cursor)
-            end
-            local ok, res = pcall(function()
-                return httpRequest({Url = url, Method = "GET"})
-            end)
-            if not ok or not res or not res.Body then break end
-            local ok2, data = pcall(function() return HS:JSONDecode(res.Body) end)
-            if not ok2 or type(data) ~= "table" or type(data.data) ~= "table" then break end
-            for _, server in ipairs(data.data) do
-                local playing = tonumber(server.playing)
-                local maxP = tonumber(server.maxPlayers) or 12
-                local id = server.id
-                if id and id ~= game.JobId and playing ~= nil and playing < 5 and playing < maxP then
-                    return id
-                end
-            end
-            if data.nextPageCursor and data.nextPageCursor ~= "" then
-                cursor = data.nextPageCursor
-            else
-                break
-            end
-            task.wait(0.1)
-        end
-        return nil
-    end
-
-    local job = findSmallHidden()
-    if job then
-        pcall(function()
-            TeleportService:TeleportToPlaceInstance(HIDDEN_ID, job, lp)
-        end)
-    else
-        pcall(function()
-            TeleportService:Teleport(HIDDEN_ID, lp)
-        end)
-    end
-end)
-
--- =========================================================
 -- =========================================================
 -- (HTTP / SERVER HOP)
 -- =========================================================
@@ -329,7 +274,7 @@ local performanceMode = false
 local infJump = false
 local jumpPower = 50
 local coinMode = "Spread"
-local farmMode = "Surface"  -- "Surface" | "Flat" | "FastUnder"
+local farmMode = "Surface" -- surface only
 local noclipOn = false
 local noRender = false
 local coinDelay = 0.5
@@ -407,29 +352,55 @@ task.spawn(function()
     end
 end)
 
-local function enablePerformanceMode()
+local lightweightOn = true
+
+local function isProtectedPart(v)
+    if not v then return true end
+    if lp.Character and v:IsDescendantOf(lp.Character) then return true end
+    if v.Name == "Coin_Server" or (v.Parent and v.Parent.Name == "Coin_Server") then return true end
+    return false
+end
+
+local function makeGameLightweight()
     pcall(function()
         settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
         LG.GlobalShadows = false
         LG.FogEnd = 9e9
         LG.Brightness = 2
-        for _, v in ipairs(workspace:GetDescendants()) do
-            if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam")
-                or v:IsA("Fire") or v:IsA("Smoke") or v:IsA("Sparkles") then
-                pcall(function() v.Enabled = false end)
-            end
-            if v:IsA("MeshPart") then
-                local keep = v:IsDescendantOf(lp.Character) or v.Name == "Coin_Server"
-                if not keep and v.Size.Magnitude > 8 then
-                    pcall(function() v.Transparency = 1 v.CanCollide = false end)
-                end
-            end
-            if v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") then
-                pcall(function() v.Enabled = false end)
-            end
-        end
+        LG.Technology = Enum.Technology.Legacy
     end)
+    for _, v in ipairs(workspace:GetDescendants()) do
+        pcall(function()
+            if isProtectedPart(v) then return end
+            if v:IsA("Decal") or v:IsA("Texture") then
+                v:Destroy()
+            elseif v:IsA("SpecialMesh") or v:IsA("FileMesh") or v:IsA("CylinderMesh")
+                or v:IsA("BlockMesh") or v:IsA("DataModelMesh") then
+                v:Destroy()
+            elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam")
+                or v:IsA("Fire") or v:IsA("Smoke") or v:IsA("Sparkles") then
+                v.Enabled = false
+            elseif v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") then
+                v.Enabled = false
+            elseif v:IsA("MeshPart") then
+                -- strip visuals, keep collision volume if needed for map feel
+                v.TextureID = ""
+                if v.Size.Magnitude > 6 then
+                    v.Material = Enum.Material.SmoothPlastic
+                    v.Reflectance = 0
+                end
+            elseif v:IsA("BasePart") then
+                v.Material = Enum.Material.SmoothPlastic
+                v.Reflectance = 0
+                -- decals parented under parts already destroyed above as Decal instances
+            end
+        end)
+    end
     performanceMode = true
+end
+
+local function enablePerformanceMode()
+    makeGameLightweight()
 end
 
 local function setNoRenderMode(on)
@@ -483,14 +454,7 @@ end
 -- (COIN COLLECTION)
 -- =========================================================
 local function removeAllDecals()
-    local n = 0
-    for _, v in ipairs(workspace:GetDescendants()) do
-        if v:IsA("Decal") or v:IsA("Texture") then
-            pcall(function() v:Destroy() end)
-            n = n + 1
-        end
-    end
-    print("[Decals] Removed", n)
+    makeGameLightweight()
 end
 
 -- Cached coins (full GetDescendants every loop was causing 5-10s freezes)
@@ -833,31 +797,19 @@ local function goToCoin(root, hum, coin, speed)
         root.AssemblyLinearVelocity = Vector3.zero
         moveToken = moveToken + 1
         local reached, newT
-        if farmMode == "FastUnder" then
-            reached, newT = moveFastUnder(root, hum, current, speed)
-        elseif farmMode == "Flat" then
-            if hum then hum.AutoRotate = false end
-            applyNoclip(true)
-            reached, newT = moveFlat(root, current, speed)
-        else
-            if hum then
-                hum.AutoRotate = true
-                hum.PlatformStand = false
-                hum.Sit = false
-            end
-            if noclipOn then applyNoclip(true) end
-            reached, newT = moveSurface(root, current, speed)
+        if hum then
+            hum.AutoRotate = true
+            hum.PlatformStand = false
+            hum.Sit = false
         end
+        if noclipOn then applyNoclip(true) end
+        reached, newT = moveSurface(root, current, speed)
         if newT and newT ~= current then
             current = newT
         elseif reached then
             -- Quick touch then ALWAYS leave this coin (no 2s hover / no retry loop)
             if current and current.Parent then
-                if farmMode == "Flat" then
-                    root.CFrame = CFrame.new(current.Position) * FLAT
-                else
-                    root.CFrame = CFrame.new(current.Position + Vector3.new(0, 1.5, 0))
-                end
+                root.CFrame = CFrame.new(current.Position + Vector3.new(0, 1.5, 0))
                 touchCoin(current, root)
                 touchCoinFast(current, root)
             end
@@ -931,7 +883,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -90, 0, 34)
 title.Position = UDim2.new(0, 12, 0, 6)
 title.BackgroundTransparency = 1
-title.Text = "mm2 coins farm | v2026.11.27-classic"
+title.Text = "mm2 coins farm | v2026.12.16-hidden"
 title.TextColor3 = Color3.fromRGB(180, 160, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -1071,7 +1023,18 @@ local function mkToggle(txt, parent, state, cb)
     return b
 end
 
-local function showAF()
+local function task.spawn(function()
+    task.wait(1)
+    if lightweightOn then makeGameLightweight() end
+    -- re-strip new map assets for a while
+    local untilT = tick() + 45
+    while lightweightOn and tick() < untilT do
+        task.wait(5)
+        makeGameLightweight()
+    end
+end)
+
+showAF()
     clear()
     content.CanvasSize = UDim2.new(0, 0, 0, 1050)
     pcall(function() content.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
@@ -1092,59 +1055,10 @@ local function showAF()
 
     mkToggle("Anti AFK", content, antiAfk, function(v) antiAfk = v end).LayoutOrder = 2
     mkToggle("Reset on Full", content, resetOnFull, function(v) resetOnFull = v end).LayoutOrder = 3
-    mkToggle("Performance", content, performanceMode, function(v) if v then enablePerformanceMode() end end).LayoutOrder = 4
+    mkToggle("Lightweight (meshes/decals)", content, lightweightOn, function(v) lightweightOn = v if v then makeGameLightweight() end end).LayoutOrder = 4
     mkToggle("Noclip", content, noclipOn, function(v) noclipOn = v applyNoclip(v) end).LayoutOrder = 5
     mkToggle("No Render", content, noRender, function(v) setNoRenderMode(v) end).LayoutOrder = 6
-
-    local modeLbl = Instance.new("TextLabel")
-    modeLbl.Size = UDim2.new(1, -16, 0, 18)
-    modeLbl.BackgroundTransparency = 1
-    modeLbl.Text = "Farm Mode: " .. tostring(farmMode)
-    modeLbl.TextColor3 = Color3.fromRGB(170, 160, 240)
-    modeLbl.Font = Enum.Font.Gotham
-    modeLbl.TextSize = 12
-    modeLbl.LayoutOrder = 7
-    modeLbl.Parent = content
-
-    local modeRow = Instance.new("Frame")
-    modeRow.Size = UDim2.new(1, -16, 0, 34)
-    modeRow.BackgroundTransparency = 1
-    modeRow.LayoutOrder = 8
-    modeRow.Parent = content
-    local modeLay = Instance.new("UIListLayout")
-    modeLay.FillDirection = Enum.FillDirection.Horizontal
-    modeLay.Padding = UDim.new(0, 6)
-    modeLay.Parent = modeRow
-
-    local function styleModeBtn(b, on)
-        b.BackgroundColor3 = on and Color3.fromRGB(110, 80, 230) or Color3.fromRGB(28, 22, 55)
-    end
-    local function makeModeBtn(name, label)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0.33, -4, 1, 0)
-        b.Text = label
-        b.TextColor3 = Color3.new(1,1,1)
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 11
-        b.Parent = modeRow
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        styleModeBtn(b, farmMode == name)
-        b.MouseButton1Click:Connect(function()
-            farmMode = name
-            modeLbl.Text = "Farm Mode: " .. name
-            for _, c in ipairs(modeRow:GetChildren()) do
-                if c:IsA("TextButton") then
-                    styleModeBtn(c, c.Text == label)
-                end
-            end
-            if name == "Surface" then restoreMovement() end
-            moveToken = moveToken + 1
-        end)
-        return b
-    end
-    makeModeBtn("Surface", "Surface")
-    makeModeBtn("Flat", "Flat")
-    makeModeBtn("FastUnder", "Fast")
+    -- Surface only (no mode buttons)
 
 
     -- الخيار الجديد
@@ -1388,55 +1302,6 @@ local function showMove()
     end)
 end
 
-local function showModes()
-    clear()
-    content.CanvasSize = UDim2.new(0, 0, 0, 380)
-    pcall(function() content.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
-
-    local hdr = Instance.new("TextLabel")
-    hdr.Size = UDim2.new(1, -16, 0, 36)
-    hdr.BackgroundTransparency = 1
-    hdr.Text = "Farm Modes\nCurrent: " .. tostring(farmMode)
-    hdr.TextColor3 = Color3.fromRGB(180, 160, 255)
-    hdr.Font = Enum.Font.GothamBold
-    hdr.TextSize = 12
-    hdr.TextYAlignment = Enum.TextYAlignment.Top
-    hdr.LayoutOrder = 1
-    hdr.Parent = content
-
-    local modes = {
-        {"FlatUnder", "Flat on coin (lying down, not underground)"},
-        {"Surface", "Move above coin"},
-        {"Tween", "Smooth tween to coin"},
-        {"TPTouch", "Fast teleport + touch"},
-        {"Random", "Random coin + surface"},
-    }
-    for i, m in ipairs(modes) do
-        local name, desc = m[1], m[2]
-        local b = Instance.new("TextButton")
-        b.Name = "Mode_" .. name
-        b.Size = UDim2.new(1, -16, 0, 44)
-        b.BackgroundColor3 = (farmMode == name) and Color3.fromRGB(110, 80, 230) or Color3.fromRGB(28, 22, 55)
-        b.Text = name .. "  -  " .. desc
-        b.TextColor3 = Color3.new(1, 1, 1)
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 11
-        b.LayoutOrder = 1 + i
-        b.Parent = content
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        b.MouseButton1Click:Connect(function()
-            farmMode = name
-            hdr.Text = "Farm Modes\nCurrent: " .. name
-            for _, c in ipairs(content:GetChildren()) do
-                if c:IsA("TextButton") and string.sub(c.Name, 1, 5) == "Mode_" then
-                    local on = (c.Name == "Mode_" .. name)
-                    c.BackgroundColor3 = on and Color3.fromRGB(110, 80, 230) or Color3.fromRGB(28, 22, 55)
-                end
-            end
-        end)
-    end
-end
-
 local tabs = {
     {name = "AutoFarm", fn = showAF},
     {name = "Servers", fn = showServers}
@@ -1578,7 +1443,7 @@ end)
 
 -- Noclip only when toggle is ON (not forced by AutoFarm)
 RS.Stepped:Connect(function()
-    if noclipOn or playerNoclip or (autoFarm and farmMode == "Flat") then
+    if noclipOn or playerNoclip then
         applyNoclip(true)
     end
 end)
@@ -1641,6 +1506,8 @@ task.spawn(function()
     autoFarm = true
     farmMode = "Surface"
     walkSpeed = 22
+    lightweightOn = true
+    task.spawn(makeGameLightweight)
     coinDelay = 0.5
     coinMode = "Spread"
     lastCollectTick = tick()
