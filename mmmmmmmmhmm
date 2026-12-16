@@ -14,8 +14,16 @@ local LG = game:GetService("Lighting")
 local UIS = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
+
 local lp = P.LocalPlayer
-local pg = lp:WaitForChild("PlayerGui")
+if not lp then
+    lp = P.PlayerAdded:Wait()
+end
+local pg = lp:WaitForChild("PlayerGui", 30)
+if not pg then
+    print("[mm2 coins farm] PlayerGui missing - stopped")
+    do return end
+end
 
 -- =========================================================
 -- (PLACE GATE) - no GUI until we are in the hidden place
@@ -24,84 +32,90 @@ local MAIN_PLACE_ID = 142823291
 local HIDDEN_ID = 80469437126309
 local PLACE_ID = game.PlaceId
 
+local function teleportToHidden()
+    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI)...")
+    pcall(function()
+        if ReplicatedFirst and ReplicatedFirst.RemoveDefaultLoadingScreen then
+            ReplicatedFirst:RemoveDefaultLoadingScreen()
+        end
+    end)
+
+    local httpRequest = nil
+    pcall(function()
+        httpRequest = (syn and syn.request)
+            or (http and http.request)
+            or rawget(getfenv(), "http_request")
+            or rawget(getfenv(), "request")
+            or (fluxus and fluxus.request)
+    end)
+
+    if type(httpRequest) == "function" then
+        local cursor = ""
+        for _ = 1, 6 do
+            local url = "https://games.roblox.com/v1/games/" .. tostring(HIDDEN_ID)
+                .. "/servers/Public?sortOrder=Asc&limit=100"
+            if cursor ~= "" then
+                url = url .. "&cursor=" .. HS:UrlEncode(cursor)
+            end
+            local ok, res = pcall(function()
+                return httpRequest({Url = url, Method = "GET"})
+            end)
+            if ok and type(res) == "table" and res.Body then
+                local ok2, data = pcall(function() return HS:JSONDecode(res.Body) end)
+                if ok2 and type(data) == "table" and type(data.data) == "table" then
+                    for _, server in ipairs(data.data) do
+                        local playing = tonumber(server.playing)
+                        local id = server.id
+                        if id and playing ~= nil and playing < 6 then
+                            local tpOk, tpErr = pcall(function()
+                                TeleportService:TeleportToPlaceInstance(HIDDEN_ID, id, lp)
+                            end)
+                            if tpOk then
+                                print("[mm2 coins farm] TeleportToPlaceInstance OK ->", id, "players~", playing)
+                                return true
+                            end
+                            print("[mm2 coins farm] TeleportToPlaceInstance FAILED:", tostring(tpErr))
+                        end
+                    end
+                    if data.nextPageCursor and data.nextPageCursor ~= "" then
+                        cursor = data.nextPageCursor
+                    else
+                        break
+                    end
+                end
+            end
+            task.wait(0.12)
+        end
+    else
+        print("[mm2 coins farm] No HTTP request function - using plain Teleport")
+    end
+
+    local tpOk, tpErr = pcall(function()
+        TeleportService:Teleport(HIDDEN_ID, lp)
+    end)
+    if tpOk then
+        print("[mm2 coins farm] Teleport(HIDDEN_ID) requested OK")
+        return true
+    end
+    print("[mm2 coins farm] Teleport FAILED:", tostring(tpErr))
+    return false
+end
+
 if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= HIDDEN_ID then
-    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only works in MM2 main or hidden.")
+    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main/hidden.")
     print("[mm2 coins farm] Script stopped.")
-    return
+    do return end
 end
 
 if PLACE_ID == MAIN_PLACE_ID then
-    -- Main MM2: teleport to hidden only. Do NOT create GUI (avoids lag).
-    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI)...")
-    pcall(function()
-        ReplicatedFirst:RemoveDefaultLoadingScreen()
-    end)
-
-    local function tryTeleport()
-        local httpRequest = (syn and syn.request)
-            or (http and http.request)
-            or http_request
-            or request
-
-        if httpRequest then
-            local cursor = ""
-            for _ = 1, 6 do
-                local url = "https://games.roblox.com/v1/games/" .. tostring(HIDDEN_ID)
-                    .. "/servers/Public?sortOrder=Asc&limit=100"
-                if cursor ~= "" then
-                    url = url .. "&cursor=" .. HS:UrlEncode(cursor)
-                end
-                local ok, res = pcall(function()
-                    return httpRequest({Url = url, Method = "GET"})
-                end)
-                if ok and res and res.Body then
-                    local ok2, data = pcall(function() return HS:JSONDecode(res.Body) end)
-                    if ok2 and type(data) == "table" and type(data.data) == "table" then
-                        for _, server in ipairs(data.data) do
-                            local playing = tonumber(server.playing)
-                            local id = server.id
-                            if id and playing ~= nil and playing < 6 then
-                                local tpOk, tpErr = pcall(function()
-                                    TeleportService:TeleportToPlaceInstance(HIDDEN_ID, id, lp)
-                                end)
-                                if tpOk then
-                                    print("[mm2 coins farm] TeleportToPlaceInstance OK -> hidden server", id, "players~", playing)
-                                    return true
-                                else
-                                    print("[mm2 coins farm] TeleportToPlaceInstance FAILED:", tostring(tpErr))
-                                end
-                            end
-                        end
-                        if data.nextPageCursor and data.nextPageCursor ~= "" then
-                            cursor = data.nextPageCursor
-                        else
-                            break
-                        end
-                    end
-                end
-                task.wait(0.12)
-            end
-        end
-
-        local tpOk, tpErr = pcall(function()
-            TeleportService:Teleport(HIDDEN_ID, lp)
-        end)
-        if tpOk then
-            print("[mm2 coins farm] Teleport(HIDDEN_ID) requested OK")
-            return true
-        end
-        print("[mm2 coins farm] Teleport FAILED:", tostring(tpErr))
-        return false
+    if not teleportToHidden() then
+        print("[mm2 coins farm] Could not teleport to hidden place. Rejoin and try again.")
     end
-
-    if not tryTeleport() then
-        print("[mm2 coins farm] Could not teleport to hidden place. Rejoin MM2 or try again.")
-    end
-    -- Stop here: no farm, no GUI on main place
-    return
+    -- No GUI / no farm on main place
+    do return end
 end
 
--- From here: ONLY hidden place (80469437126309)
+-- Hidden place only below this line
 print("[mm2 coins farm] Hidden place confirmed. Loading farm + GUI...")
 pcall(function()
     game:GetService("StarterGui"):SetCore("SendNotification", {
@@ -363,11 +377,19 @@ end
 
 local function makeGameLightweight()
     pcall(function()
-        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        local s = rawget(getfenv(), "settings") or settings
+        if type(s) == "function" then
+            local st = s()
+            if st and st.Rendering then
+                st.Rendering.QualityLevel = Enum.QualityLevel.Level01
+            end
+        end
         LG.GlobalShadows = false
         LG.FogEnd = 9e9
         LG.Brightness = 2
-        LG.Technology = Enum.Technology.Legacy
+        pcall(function()
+            LG.Technology = Enum.Technology.Legacy
+        end)
     end)
     for _, v in ipairs(workspace:GetDescendants()) do
         pcall(function()
@@ -407,7 +429,10 @@ local function setNoRenderMode(on)
     noRender = on
     pcall(function()
         if on then
-            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            local s = rawget(getfenv(), "settings") or settings
+            if type(s) == "function" and s() and s().Rendering then
+                s().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            end
             LG.FogEnd = 0
             LG.Brightness = 0
             workspace.CurrentCamera.FieldOfView = 1
@@ -417,7 +442,10 @@ local function setNoRenderMode(on)
                 end
             end
         else
-            settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+            local s = rawget(getfenv(), "settings") or settings
+            if type(s) == "function" and s() and s().Rendering then
+                s().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+            end
             LG.FogEnd = 100000
             LG.Brightness = 1
             workspace.CurrentCamera.FieldOfView = 70
