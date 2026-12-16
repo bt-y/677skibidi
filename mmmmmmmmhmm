@@ -928,6 +928,7 @@ local function mkToggle(txt, parent, state, cb)
     end)
     return b
 end
+
 task.spawn(function()
     task.wait(1)
     if lightweightOn then makeGameLightweight() end
@@ -938,7 +939,6 @@ task.spawn(function()
         makeGameLightweight()
     end
 end)
-
 
 local function showAF()
     clear()
@@ -1397,7 +1397,7 @@ task.spawn(function()
     farmMode = "Surface"
     walkSpeed = 18
     lightweightOn = true
-    task.spawn(function() pcall(makeGameLightweight) end)
+    task.spawn(makeGameLightweight)
     coinDelay = 0.5
     coinMode = "Spread"
     lastCollectTick = tick()
