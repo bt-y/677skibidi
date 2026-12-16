@@ -929,18 +929,19 @@ local function mkToggle(txt, parent, state, cb)
     return b
 end
 
-local function task.spawn(function()
+task.spawn(function()
     task.wait(1)
-    if lightweightOn then makeGameLightweight() end
-    -- re-strip new map assets for a while
+    if lightweightOn then
+        pcall(makeGameLightweight)
+    end
     local untilT = tick() + 45
     while lightweightOn and tick() < untilT do
         task.wait(5)
-        makeGameLightweight()
+        pcall(makeGameLightweight)
     end
 end)
 
-showAF()
+local function showAF()
     clear()
     content.CanvasSize = UDim2.new(0, 0, 0, 1050)
     pcall(function() content.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
@@ -1397,7 +1398,7 @@ task.spawn(function()
     farmMode = "Surface"
     walkSpeed = 18
     lightweightOn = true
-    task.spawn(makeGameLightweight)
+    task.spawn(function() pcall(makeGameLightweight) end)
     coinDelay = 0.5
     coinMode = "Spread"
     lastCollectTick = tick()
