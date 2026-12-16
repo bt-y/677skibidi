@@ -42,12 +42,25 @@ local function teleportToHidden()
 
     local httpRequest = nil
     pcall(function()
-        httpRequest = (syn and syn.request)
-            or (http and http.request)
-            or rawget(getfenv(), "http_request")
-            or rawget(getfenv(), "request")
-            or (fluxus and fluxus.request)
+        if syn and syn.request then
+            httpRequest = syn.request
+        elseif http and http.request then
+            httpRequest = http.request
+        elseif fluxus and fluxus.request then
+            httpRequest = fluxus.request
+        end
     end)
+    -- globals (may not exist; avoid deprecated env lookups)
+    if not httpRequest then
+        pcall(function()
+            if type(http_request) == "function" then httpRequest = http_request end
+        end)
+    end
+    if not httpRequest then
+        pcall(function()
+            if type(request) == "function" then httpRequest = request end
+        end)
+    end
 
     if type(httpRequest) == "function" then
         local cursor = ""
@@ -271,11 +284,19 @@ local function copyJoinCode()
     return code
 end
 
--- =========================================================
+-- =================================================================================================================================================================================================================================
 -- (FARM ONLY - NO TRANSFER / NO WEBHOOK / NO WISPBYTE)
--- =========================================================
+-- =================================================================================================================================================================================================================================
 -- (CORE VARIABLES)
--- =========================================================
+-- =================================================================================================================================================================================================================================
+-- (CORE VARIABLES)
+-- =================================================================================================================================================================================================================================
+-- (CORE VARIABLES)
+-- =================================================================================================================================================================================================================================
+-- (CORE VARIABLES)
+-- =================================================================================================================================================================================================================================
+-- (CORE VARIABLES)
+-- =================================================================================================================================================================================================================================
 local autoFarm = true
 local walkSpeed = 18
 local searchRange = 500
@@ -377,19 +398,18 @@ end
 
 local function makeGameLightweight()
     pcall(function()
-        local s = rawget(getfenv(), "settings") or settings
-        if type(s) == "function" then
-            local st = s()
-            if st and st.Rendering then
-                st.Rendering.QualityLevel = Enum.QualityLevel.Level01
-            end
-        end
         LG.GlobalShadows = false
         LG.FogEnd = 9e9
         LG.Brightness = 2
-        pcall(function()
-            LG.Technology = Enum.Technology.Legacy
-        end)
+    end)
+    pcall(function()
+        local st = settings()
+        if st and st.Rendering then
+            st.Rendering.QualityLevel = Enum.QualityLevel.Level01
+        end
+    end)
+    pcall(function()
+        LG.Technology = Enum.Technology.Legacy
     end)
     for _, v in ipairs(workspace:GetDescendants()) do
         pcall(function()
@@ -429,10 +449,12 @@ local function setNoRenderMode(on)
     noRender = on
     pcall(function()
         if on then
-            local s = rawget(getfenv(), "settings") or settings
-            if type(s) == "function" and s() and s().Rendering then
-                s().Rendering.QualityLevel = Enum.QualityLevel.Level01
-            end
+            pcall(function()
+                local st = settings()
+                if st and st.Rendering then
+                    st.Rendering.QualityLevel = Enum.QualityLevel.Level01
+                end
+            end)
             LG.FogEnd = 0
             LG.Brightness = 0
             workspace.CurrentCamera.FieldOfView = 1
@@ -442,10 +464,12 @@ local function setNoRenderMode(on)
                 end
             end
         else
-            local s = rawget(getfenv(), "settings") or settings
-            if type(s) == "function" and s() and s().Rendering then
-                s().Rendering.QualityLevel = Enum.QualityLevel.Automatic
-            end
+            pcall(function()
+                local st = settings()
+                if st and st.Rendering then
+                    st.Rendering.QualityLevel = Enum.QualityLevel.Automatic
+                end
+            end)
             LG.FogEnd = 100000
             LG.Brightness = 1
             workspace.CurrentCamera.FieldOfView = 70
