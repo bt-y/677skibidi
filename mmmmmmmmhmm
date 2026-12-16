@@ -1,5 +1,5 @@
 print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Place-gate | Surface only | lightweight ON")
+print("[mm2 coins farm] Place-gate | Surface | speed 18 | no HTTP | lightweight ON")
 
 -- =========================================================
 -- (SERVICES)
@@ -33,76 +33,12 @@ local HIDDEN_ID = 80469437126309
 local PLACE_ID = game.PlaceId
 
 local function teleportToHidden()
-    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI)...")
+    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI, no HTTP)...")
     pcall(function()
-        if ReplicatedFirst and ReplicatedFirst.RemoveDefaultLoadingScreen then
+        if ReplicatedFirst then
             ReplicatedFirst:RemoveDefaultLoadingScreen()
         end
     end)
-
-    local httpRequest = nil
-    pcall(function()
-        if syn and syn.request then
-            httpRequest = syn.request
-        elseif http and http.request then
-            httpRequest = http.request
-        elseif fluxus and fluxus.request then
-            httpRequest = fluxus.request
-        end
-    end)
-    -- globals (may not exist; avoid deprecated env lookups)
-    if not httpRequest then
-        pcall(function()
-            if type(http_request) == "function" then httpRequest = http_request end
-        end)
-    end
-    if not httpRequest then
-        pcall(function()
-            if type(request) == "function" then httpRequest = request end
-        end)
-    end
-
-    if type(httpRequest) == "function" then
-        local cursor = ""
-        for _ = 1, 6 do
-            local url = "https://games.roblox.com/v1/games/" .. tostring(HIDDEN_ID)
-                .. "/servers/Public?sortOrder=Asc&limit=100"
-            if cursor ~= "" then
-                url = url .. "&cursor=" .. HS:UrlEncode(cursor)
-            end
-            local ok, res = pcall(function()
-                return httpRequest({Url = url, Method = "GET"})
-            end)
-            if ok and type(res) == "table" and res.Body then
-                local ok2, data = pcall(function() return HS:JSONDecode(res.Body) end)
-                if ok2 and type(data) == "table" and type(data.data) == "table" then
-                    for _, server in ipairs(data.data) do
-                        local playing = tonumber(server.playing)
-                        local id = server.id
-                        if id and playing ~= nil and playing < 6 then
-                            local tpOk, tpErr = pcall(function()
-                                TeleportService:TeleportToPlaceInstance(HIDDEN_ID, id, lp)
-                            end)
-                            if tpOk then
-                                print("[mm2 coins farm] TeleportToPlaceInstance OK ->", id, "players~", playing)
-                                return true
-                            end
-                            print("[mm2 coins farm] TeleportToPlaceInstance FAILED:", tostring(tpErr))
-                        end
-                    end
-                    if data.nextPageCursor and data.nextPageCursor ~= "" then
-                        cursor = data.nextPageCursor
-                    else
-                        break
-                    end
-                end
-            end
-            task.wait(0.12)
-        end
-    else
-        print("[mm2 coins farm] No HTTP request function - using plain Teleport")
-    end
-
     local tpOk, tpErr = pcall(function()
         TeleportService:Teleport(HIDDEN_ID, lp)
     end)
@@ -124,7 +60,6 @@ if PLACE_ID == MAIN_PLACE_ID then
     if not teleportToHidden() then
         print("[mm2 coins farm] Could not teleport to hidden place. Rejoin and try again.")
     end
-    -- No GUI / no farm on main place
     do return end
 end
 
@@ -186,117 +121,36 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- (HTTP / SERVER HOP)
+-- (SERVER HOP - local only, no HTTP)
 -- =========================================================
-local function httpGet(url)
-    local req = request or (syn and syn.request) or (http and http.request)
-    if not req then return nil end
-    local ok, res = pcall(function()
-        return req({Url = url, Method = "GET"})
-    end)
-    if ok and res and res.Body then return res.Body end
-    return nil
-end
-
-local function findLowServer(placeId, maxPlayers)
-    maxPlayers = maxPlayers or 3
-    local myJob = tostring(game.JobId)
-    local bestId, bestCount = nil, 999
-    local cursor = ""
-    local pages = 0
-
-    -- Scan up to 5 pages (500 servers) and pick the real lowest
-    while pages < 5 do
-        pages = pages + 1
-        local url = "https://games.roblox.com/v1/games/" .. tostring(placeId)
-            .. "/servers/Public?sortOrder=Asc&limit=100"
-        if cursor ~= "" then
-            url = url .. "&cursor=" .. cursor
-        end
-
-        local body = httpGet(url)
-        if not body then break end
-
-        local ok, data = pcall(function()
-            return HS:JSONDecode(body)
-        end)
-        if not ok or not data or not data.data then break end
-
-        for _, server in ipairs(data.data) do
-            local playing = tonumber(server.playing) or 0
-            local id = server.id
-            if id and tostring(id) ~= myJob and playing < bestCount then
-                bestCount = playing
-                bestId = id
-            end
-            -- Instant accept if 0-2 players
-            if id and tostring(id) ~= myJob and playing >= 0 and playing <= maxPlayers then
-                if playing < bestCount then
-                    bestCount = playing
-                    bestId = id
-                end
-            end
-        end
-
-        -- Found a good low server, stop early
-        if bestId and bestCount <= maxPlayers then
-            break
-        end
-
-        cursor = data.nextPageCursor or ""
-        if cursor == "" then break end
-        task.wait(0.15)
-    end
-
-    if bestId then
-        print("[Server] Best found:", bestCount, "players |", bestId)
-    else
-        print("[Server] No servers found")
-    end
-    return bestId, bestCount
-end
-
 local function hopLowServer()
-    print("[Server] Scanning for lowest player server...")
-    local jobId, count = findLowServer(CURRENT_PLACE, 3)
-    if not jobId then
-        print("[Server] Failed - try again")
-        return
-    end
-    -- Refuse to hop into a full server (8+)
-    if count and count >= 8 then
-        print("[Server] Only full servers found (" .. count .. "). Skipping hop.")
-        return
-    end
-    print("[Server] Hopping to", count, "player server")
-    pcall(function()
-        TeleportService:TeleportToPlaceInstance(CURRENT_PLACE, jobId, lp)
+    print("[Server] Hopping to another server (Teleport only, no HTTP list)")
+    local ok, err = pcall(function()
+        TeleportService:Teleport(CURRENT_PLACE, lp)
     end)
+    if not ok then
+        print("[Server] Hop FAILED:", tostring(err))
+    end
 end
 
 local function copyJoinCode()
-    local code = 'game:GetService("TeleportService"):TeleportToPlaceInstance(' .. tostring(game.PlaceId) .. ', "' .. tostring(game.JobId) .. '")'
+    local code = 'game:GetService("TeleportService"):TeleportToPlaceInstance('
+        .. tostring(game.PlaceId) .. ', "' .. tostring(game.JobId) .. '")'
     pcall(function()
-        if setclipboard then setclipboard(code)
-        elseif toclipboard then toclipboard(code) end
+        if type(setclipboard) == "function" then
+            setclipboard(code)
+        elseif type(toclipboard) == "function" then
+            toclipboard(code)
+        end
     end)
     print("[JobId]", code)
     return code
 end
 
--- =================================================================================================================================================================================================================================
--- (FARM ONLY - NO TRANSFER / NO WEBHOOK / NO WISPBYTE)
--- =================================================================================================================================================================================================================================
+-- =========================================================
+-- =========================================================
 -- (CORE VARIABLES)
--- =================================================================================================================================================================================================================================
--- (CORE VARIABLES)
--- =================================================================================================================================================================================================================================
--- (CORE VARIABLES)
--- =================================================================================================================================================================================================================================
--- (CORE VARIABLES)
--- =================================================================================================================================================================================================================================
--- (CORE VARIABLES)
--- =================================================================================================================================================================================================================================
+-- =========================================================
 local autoFarm = true
 local walkSpeed = 18
 local searchRange = 500
@@ -1522,22 +1376,6 @@ end)
 -- again when you rejoin. Optional-on-teleport helps for hops only.
 -- =========================================================
 
--- Persist farm across intentional teleports (server hop)
-pcall(function()
-    if queue_on_teleport then
-        local src = [=[
-            task.spawn(function()
-                task.wait(3)
-                pcall(function()
-                    loadstring(game:HttpGet("https://raw.githubusercontent.com/bt-y/677skibidi/refs/heads/main/mmmmmmmmhmm"))()
-                end)
-            end)
-        ]=]
-        -- If you do not use that URL, leave autoexec instead; this is optional.
-        -- queue_on_teleport(src)
-    end
-end)
-
 -- Auto-start Surface farm once the character is ready.
 task.spawn(function()
     local ready = false
@@ -1557,7 +1395,7 @@ task.spawn(function()
 
     autoFarm = true
     farmMode = "Surface"
-    walkSpeed = 22
+    walkSpeed = 18
     lightweightOn = true
     task.spawn(makeGameLightweight)
     coinDelay = 0.5
@@ -1566,7 +1404,7 @@ task.spawn(function()
 
     if ready then
         rebuildCoinCache()
-        print("[mm2 coins farm] AutoFarm started: Surface | Speed 16 | CD 0.5 | Spread")
+        print("[mm2 coins farm] AutoFarm started: Surface | Speed 18 | CD 0.5 | Spread")
     else
         warn("[mm2 coins farm] AutoFarm enabled, but character was not ready yet; it will start when your character loads.")
     end
@@ -1627,4 +1465,4 @@ task.spawn(function()
     end
 end)
 
-print("[mm2 coins farm] AutoFarm ON | Surface | walkSpeed=16 | CD=0.5 | Closest | hop if >8")
+print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop every 600s if >10 players | no HTTP")
