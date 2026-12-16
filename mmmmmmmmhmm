@@ -928,18 +928,17 @@ local function mkToggle(txt, parent, state, cb)
     end)
     return b
 end
-
 task.spawn(function()
     task.wait(1)
-    if lightweightOn then
-        pcall(makeGameLightweight)
-    end
+    if lightweightOn then makeGameLightweight() end
+    -- re-strip new map assets for a while
     local untilT = tick() + 45
     while lightweightOn and tick() < untilT do
         task.wait(5)
-        pcall(makeGameLightweight)
+        makeGameLightweight()
     end
 end)
+
 
 local function showAF()
     clear()
