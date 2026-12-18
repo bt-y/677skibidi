@@ -1,9 +1,4 @@
-print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Place-gate | Surface | speed 18 | no HTTP | lightweight ON")
 
--- =========================================================
--- (SERVICES)
--- =========================================================
 local P = game:GetService("Players")
 local TS = game:GetService("TweenService")
 local RS = game:GetService("RunService")
@@ -14,7 +9,6 @@ local LG = game:GetService("Lighting")
 local UIS = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
-
 local lp = P.LocalPlayer
 if not lp then
     lp = P.PlayerAdded:Wait()
@@ -24,14 +18,9 @@ if not pg then
     print("[mm2 coins farm] PlayerGui missing - stopped")
     do return end
 end
-
--- =========================================================
--- (PLACE GATE) - no GUI until we are in the hidden place
--- =========================================================
 local MAIN_PLACE_ID = 142823291
 local HIDDEN_ID = 80469437126309
 local PLACE_ID = game.PlaceId
-
 local function teleportToHidden()
     print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI, no HTTP)...")
     pcall(function()
@@ -49,20 +38,17 @@ local function teleportToHidden()
     print("[mm2 coins farm] Teleport FAILED:", tostring(tpErr))
     return false
 end
-
 if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= HIDDEN_ID then
     print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main/hidden.")
     print("[mm2 coins farm] Script stopped.")
     do return end
 end
-
 if PLACE_ID == MAIN_PLACE_ID then
     if not teleportToHidden() then
         print("[mm2 coins farm] Could not teleport to hidden place. Rejoin and try again.")
     end
     do return end
 end
-
 -- Hidden place only below this line
 print("[mm2 coins farm] Hidden place confirmed. Loading farm + GUI...")
 pcall(function()
@@ -72,7 +58,6 @@ pcall(function()
         Duration = 5
     })
 end)
-
 local isHidden = true
 local CURRENT_PLACE = game.PlaceId
 
@@ -147,10 +132,10 @@ local function copyJoinCode()
     return code
 end
 
--- =========================================================
--- =========================================================
+-- =========================================================================================================================================================================
+-- =========================================================================================================================================================================
 -- (CORE VARIABLES)
--- =========================================================
+-- =========================================================================================================================================================================
 local autoFarm = true
 local walkSpeed = 18
 local searchRange = 500
