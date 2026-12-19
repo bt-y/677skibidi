@@ -80,32 +80,16 @@ pcall(function()
     ReplicatedFirst:RemoveDefaultLoadingScreen()
 end)
 
+-- Only hides Roblox's default loading screen. (The old loop DESTROYED every game
+-- ScreenGui whose name contained "load", "intro", "fade" or "splash" - that
+-- also deleted real game menus, so shop/inventory could not be opened.)
 task.spawn(function()
-    local keepName = { mm2FarmLight = true, mm2Farm = true }
-    local function stripGui(g)
-        pcall(function() g.Enabled = false end)
-        pcall(function() g:Destroy() end)
-    end
     local tEnd = tick() + 10
     while tick() < tEnd do
         pcall(function() ReplicatedFirst:RemoveDefaultLoadingScreen() end)
-        local gui = lp:FindFirstChild("PlayerGui") or pg
-        if gui then
-            for _, g in ipairs(gui:GetChildren()) do
-                if g:IsA("ScreenGui") then
-                    if keepName[g.Name] then
-                        g.Enabled = true
-                        g.DisplayOrder = 999999
-                    else
-                        local n = string.lower(g.Name)
-                        if n:find("load") or n:find("intro") or n:find("fade") or n:find("splash") then
-                            stripGui(g)
-                        end
-                    end
-                end
-            end
-        end
-        task.wait(0.15)
+        local g = pg:FindFirstChild("mm2FarmLight")
+        if g then g.Enabled = true g.DisplayOrder = 999999 end
+        task.wait(0.5)
     end
 end)
 
@@ -764,16 +748,21 @@ hideBtn.MouseButton1Click:Connect(function()
 end)
 
 -- =========================================================
--- BIG COIN BALANCE COUNTER (right side, always visible, draggable)
--- Reads your shop/inventory balance: first from leaderstats, otherwise from a
--- number label in PlayerGui whose name/parents mention coin/candy/shop/inventory.
+-- BIG COIN BALANCE PANEL (right side, always visible, draggable)
+-- * refreshes every 10 seconds
+-- * no typing: it auto-detects the balance (a number that only ever goes UP,
+--   or one named coin/candy/cash...). Tap PICK once to choose the right line;
+--   the choice is saved to a file and used automatically next time.
 -- =========================================================
+local BAL_INTERVAL = 10
+local BAL_FILE = "mm2_farm_balance_key.txt"
+
 local balFrame = Instance.new("Frame")
 balFrame.Name = "BalanceCounter"
-balFrame.Size = UDim2.fromOffset(270, 172)
-balFrame.Position = UDim2.new(1, -290, 0.3, 0)
+balFrame.Size = UDim2.fromOffset(300, 132)
+balFrame.Position = UDim2.new(1, -320, 0.3, 0)
 balFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
-balFrame.BackgroundTransparency = 0.15
+balFrame.BackgroundTransparency = 0.1
 balFrame.Active = true
 balFrame.Draggable = true
 balFrame.ZIndex = 60
@@ -785,19 +774,37 @@ balStroke.Thickness = 2.5
 balStroke.Parent = balFrame
 
 local balTitle = Instance.new("TextLabel")
-balTitle.Size = UDim2.new(1, 0, 0, 24)
-balTitle.Position = UDim2.new(0, 0, 0, 4)
+balTitle.Size = UDim2.new(0, 110, 0, 24)
+balTitle.Position = UDim2.new(0, 10, 0, 5)
 balTitle.BackgroundTransparency = 1
 balTitle.Text = "MY COINS"
 balTitle.TextColor3 = Color3.fromRGB(255, 210, 80)
 balTitle.Font = Enum.Font.GothamBold
 balTitle.TextSize = 16
+balTitle.TextXAlignment = Enum.TextXAlignment.Left
 balTitle.ZIndex = 61
 balTitle.Parent = balFrame
 
+local function mkSmallBtn(text, x, w)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(w, 22)
+    b.Position = UDim2.new(1, x, 0, 5)
+    b.BackgroundColor3 = Color3.fromRGB(90, 60, 200)
+    b.Text = text
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.ZIndex = 62
+    b.Parent = balFrame
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    return b
+end
+local pickBtn = mkSmallBtn("PICK", -70, 62)
+local nowBtn = mkSmallBtn("NOW", -134, 58)
+
 local balNumber = Instance.new("TextLabel")
-balNumber.Size = UDim2.new(1, -16, 0, 62)
-balNumber.Position = UDim2.new(0, 8, 0, 28)
+balNumber.Size = UDim2.new(1, -16, 0, 60)
+balNumber.Position = UDim2.new(0, 8, 0, 30)
 balNumber.BackgroundTransparency = 1
 balNumber.Text = "?"
 balNumber.TextColor3 = Color3.new(1, 1, 1)
@@ -809,9 +816,21 @@ local balLimit = Instance.new("UITextSizeConstraint")
 balLimit.MaxTextSize = 56
 balLimit.Parent = balNumber
 
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -12, 0, 18)
+statusLbl.Position = UDim2.new(0, 6, 1, -40)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "starting..."
+statusLbl.TextColor3 = Color3.fromRGB(150, 140, 200)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+statusLbl.ZIndex = 61
+statusLbl.Parent = balFrame
+
 local gainLbl = Instance.new("TextLabel")
-gainLbl.Size = UDim2.new(1, 0, 0, 22)
-gainLbl.Position = UDim2.new(0, 0, 1, -24)
+gainLbl.Size = UDim2.new(1, 0, 0, 20)
+gainLbl.Position = UDim2.new(0, 0, 1, -22)
 gainLbl.BackgroundTransparency = 1
 gainLbl.Text = ""
 gainLbl.TextColor3 = Color3.fromRGB(180, 160, 255)
@@ -820,46 +839,25 @@ gainLbl.TextSize = 13
 gainLbl.ZIndex = 61
 gainLbl.Parent = balFrame
 
-local srcLbl = Instance.new("TextLabel")
-srcLbl.Size = UDim2.new(1, -12, 0, 18)
-srcLbl.Position = UDim2.new(0, 6, 1, -44)
-srcLbl.BackgroundTransparency = 1
-srcLbl.Text = "type your real balance below"
-srcLbl.TextColor3 = Color3.fromRGB(150, 140, 200)
-srcLbl.Font = Enum.Font.Gotham
-srcLbl.TextSize = 11
-srcLbl.TextTruncate = Enum.TextTruncate.AtEnd
-srcLbl.ZIndex = 61
-srcLbl.Parent = balFrame
+-- pick list (opens under the panel)
+local listFrame = Instance.new("ScrollingFrame")
+listFrame.Size = UDim2.new(1, 0, 0, 230)
+listFrame.Position = UDim2.new(0, 0, 1, 6)
+listFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
+listFrame.BorderSizePixel = 0
+listFrame.ScrollBarThickness = 4
+listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+pcall(function() listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+listFrame.Visible = false
+listFrame.ZIndex = 70
+listFrame.Parent = balFrame
+Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 10)
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 3)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = listFrame
 
-local matchBox = Instance.new("TextBox")
-matchBox.Size = UDim2.new(1, -16, 0, 22)
-matchBox.Position = UDim2.new(0, 8, 1, -70)
-matchBox.BackgroundColor3 = Color3.fromRGB(28, 22, 55)
-matchBox.PlaceholderText = "type your real coins (e.g. 5000) + Enter"
-matchBox.Text = ""
-matchBox.TextColor3 = Color3.new(1, 1, 1)
-matchBox.PlaceholderColor3 = Color3.fromRGB(130, 120, 180)
-matchBox.Font = Enum.Font.GothamBold
-matchBox.TextSize = 12
-matchBox.ClearTextOnFocus = false
-matchBox.ZIndex = 62
-matchBox.Parent = balFrame
-Instance.new("UICorner", matchBox).CornerRadius = UDim.new(0, 5)
-
-local nextBtn = Instance.new("TextButton")
-nextBtn.Size = UDim2.fromOffset(64, 22)
-nextBtn.Position = UDim2.new(1, -70, 0, 4)
-nextBtn.BackgroundColor3 = Color3.fromRGB(90, 60, 200)
-nextBtn.Text = "NEXT >"
-nextBtn.TextColor3 = Color3.new(1, 1, 1)
-nextBtn.Font = Enum.Font.GothamBold
-nextBtn.TextSize = 12
-nextBtn.ZIndex = 62
-nextBtn.Parent = balFrame
-Instance.new("UICorner", nextBtn).CornerRadius = UDim.new(0, 6)
-
--- Parse a number out of text ("5,000", "5000 Coins", "1.2K"). "12/40" style bag counters are ignored.
+-- ---------- helpers ----------
 local function parseNum(t)
     if t:find("/") then return nil end
     local s = t:match("(%d[%d,%.]*)")
@@ -867,9 +865,7 @@ local function parseNum(t)
     local n = tonumber((s:gsub(",", "")))
     if not n then return nil end
     local suf = t:match("[%d,%.]%s*([KkMm])%s*$")
-    if suf then
-        n = n * ((suf:lower() == "k") and 1e3 or 1e6)
-    end
+    if suf then n = n * ((suf:lower() == "k") and 1e3 or 1e6) end
     return n
 end
 
@@ -879,27 +875,51 @@ local function withCommas(n)
     return (r:gsub("^,", ""))
 end
 
+-- last 3 path segments, e.g. "Shop/Coins/Amount"
 local function shortName(o)
-    local par = o.Parent and o.Parent.Name or "?"
-    return par .. "/" .. o.Name
+    local parts, cur = {}, o
+    for _ = 1, 3 do
+        if not cur or cur == game then break end
+        table.insert(parts, 1, cur.Name)
+        cur = cur.Parent
+    end
+    return table.concat(parts, "/")
 end
 
-local balTarget = nil   -- the balance the user typed (nil = automatic guess)
+-- account-independent key (own username replaced) so one saved pick works on every alt
+local function keyOf(o)
+    local n = o:GetFullName()
+    local i, j = n:find(lp.Name, 1, true)
+    if i then n = n:sub(1, i - 1) .. "<ME>" .. n:sub(j + 1) end
+    return n
+end
 
--- Every place a balance could live: number values / attributes on the player,
--- and number text in any UI label (works even when the label is hidden).
+local function readSavedKey()
+    local ok, v = pcall(function()
+        if type(isfile) == "function" and isfile(BAL_FILE) then return readfile(BAL_FILE) end
+    end)
+    return (ok and type(v) == "string" and v ~= "") and v or nil
+end
+
+local function saveKey(k)
+    pcall(function()
+        if type(writefile) == "function" then writefile(BAL_FILE, k) end
+    end)
+end
+
+local function nameScore(n)
+    n = n:lower()
+    return (n:find("coin") or n:find("candy") or n:find("cash") or n:find("money") or n:find("gold")) and 3 or 0
+end
+
+-- every place a balance could live
 local function buildCandidates()
     local list = {}
-    local function nameScore(n)
-        n = n:lower()
-        return (n:find("coin") or n:find("candy") or n:find("cash") or n:find("money") or n:find("gold")) and 3 or 1
-    end
-
     for _, d in ipairs(lp:GetDescendants()) do
         if d:IsA("ValueBase") and type(d.Value) == "number" then
             list[#list + 1] = {
-                key = d:GetFullName(), name = shortName(d), obj = d,
-                val = d.Value, score = nameScore(d.Name),
+                key = keyOf(d), name = shortName(d), obj = d,
+                val = d.Value, score = nameScore(d.Name) + 1,
                 get = function() return d.Value end,
             }
         end
@@ -908,7 +928,7 @@ local function buildCandidates()
         if type(v) == "number" then
             list[#list + 1] = {
                 key = "attr:" .. tostring(k), name = "attribute " .. tostring(k), obj = lp,
-                val = v, score = nameScore(tostring(k)),
+                val = v, score = nameScore(tostring(k)) + 1,
                 get = function() return lp:GetAttribute(k) end,
             }
         end
@@ -917,22 +937,20 @@ local function buildCandidates()
         if (d:IsA("TextLabel") or d:IsA("TextButton")) and not d:IsDescendantOf(gui) then
             local val = parseNum(d.Text)
             if val then
-                local score = 0
-                local n = d.Name:lower()
-                if n:find("coin") or n:find("candy") then score = score + 2 end
+                local score = nameScore(d.Name)
                 local p = d.Parent
                 for _ = 1, 4 do
                     if not p or p == pg then break end
                     local pn = p.Name:lower()
-                    if pn:find("coin") or pn:find("candy") then score = score + 1 end
-                    if pn:find("shop") or pn:find("inventory") or pn:find("currency") or pn:find("balance") then
+                    if nameScore(pn) > 0 then score = score + 1 end
+                    if pn:find("shop") or pn:find("inventory") or pn:find("currency") or pn:find("balance") or pn:find("wallet") then
                         score = score + 1
                     end
                     p = p.Parent
                 end
-                if balTarget or score >= 1 then
+                if score >= 1 or val >= 50 then
                     list[#list + 1] = {
-                        key = d:GetFullName(), name = shortName(d), obj = d,
+                        key = keyOf(d), name = shortName(d), obj = d,
                         val = val, score = score,
                         get = function() return d.Text end,
                     }
@@ -940,106 +958,136 @@ local function buildCandidates()
             end
         end
     end
-
-    if balTarget then
-        -- keep only numbers close to what the user really has, closest first
-        local out = {}
-        for _, c in ipairs(list) do
-            if c.val > 0 and math.abs(c.val - balTarget) <= balTarget * 0.25 then
-                c.diff = math.abs(c.val - balTarget)
-                out[#out + 1] = c
-            end
-        end
-        table.sort(out, function(a, b)
-            if a.diff ~= b.diff then return a.diff < b.diff end
-            return a.score > b.score
-        end)
-        list = out
-    else
-        table.sort(list, function(a, b)
-            local ag, bg = a.score >= 2, b.score >= 2
-            if ag ~= bg then return ag end
-            if a.val ~= b.val then return a.val > b.val end
-            return a.score > b.score
-        end)
-    end
-    while #list > 30 do table.remove(list) end
     return list
 end
 
-local balChosen = nil   -- locked candidate
-local balCands = {}
-local balLastScan = 0
-
-local function refreshCands()
-    balCands = buildCandidates()
-    balLastScan = tick()
+local function fmtVal(c)
+    local ok, v = pcall(c.get)
+    if not ok then return "?" end
+    if type(v) == "number" then return withCommas(v) end
+    return tostring(v)
 end
 
-local function candAlive(c)
-    return c and c.obj and c.obj.Parent ~= nil
+-- ---------- sampling (every 10s) ----------
+local balCands, balChosen, balMode = {}, nil, ""
+local balSavedKey = readSavedKey()
+local lastSample = 0
+local prevVal, grew, shrank = {}, {}, {}
+
+local function updateDisplay()
+    if balChosen and balChosen.obj and balChosen.obj.Parent then
+        balNumber.Text = fmtVal(balChosen)
+    else
+        balNumber.Text = "?"
+    end
 end
 
-matchBox.FocusLost:Connect(function()
-    local t = parseNum(matchBox.Text or "")
-    balTarget = (t and t > 0) and t or nil
+local function sample()
+    lastSample = tick()
+    local list = buildCandidates()
+    for _, c in ipairs(list) do
+        local pv = prevVal[c.key]
+        if pv ~= nil then
+            if c.val > pv then grew[c.key] = true
+            elseif c.val < pv then shrank[c.key] = true end
+        end
+        prevVal[c.key] = c.val
+        c.grew = grew[c.key] and not shrank[c.key]
+    end
+    table.sort(list, function(a, b)
+        if (a.grew and true or false) ~= (b.grew and true or false) then return a.grew and true or false end
+        if a.score ~= b.score then return a.score > b.score end
+        return a.val > b.val
+    end)
+    balCands = list
+
     balChosen = nil
-    refreshCands()
-    if balTarget and balCands[1] then
-        balChosen = balCands[1]
-        print("[Farm] Balance matched:", balChosen.key, "=", balChosen.val)
+    if balSavedKey then
+        for _, c in ipairs(list) do
+            if c.key == balSavedKey then balChosen = c break end
+        end
     end
-end)
+    if balChosen then
+        balMode = "saved pick"
+    elseif list[1] then
+        balChosen = list[1]
+        balMode = list[1].grew and "auto (this number goes up)" or "auto guess - tap PICK"
+    else
+        balMode = "not found - open shop/inventory, then tap NOW"
+    end
+    updateDisplay()
+end
 
-nextBtn.MouseButton1Click:Connect(function()
-    refreshCands()
+local function openPickList()
+    pcall(sample)
+    for _, ch in ipairs(listFrame:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    local hint = Instance.new("TextLabel")
+    hint.Size = UDim2.new(1, -8, 0, 34)
+    hint.BackgroundTransparency = 1
+    hint.Text = "Tap the line that shows YOUR coins (saved for next time). Lines with ^ went up."
+    hint.TextColor3 = Color3.fromRGB(255, 210, 80)
+    hint.Font = Enum.Font.GothamBold
+    hint.TextSize = 11
+    hint.TextWrapped = true
+    hint.LayoutOrder = 0
+    hint.ZIndex = 71
+    hint.Parent = listFrame
     if #balCands == 0 then
-        srcLbl.Text = "nothing found - open shop/inventory first"
-        return
+        hint.Text = "Nothing found yet. Open your shop / inventory once, then tap PICK again."
     end
-    local cur = balChosen or balCands[1]
-    local idx = 1
     for i, c in ipairs(balCands) do
-        if c.key == cur.key then idx = i break end
+        if i > 25 then break end
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, -8, 0, 26)
+        b.BackgroundColor3 = (balChosen and balChosen.key == c.key) and Color3.fromRGB(100, 70, 220) or Color3.fromRGB(28, 22, 55)
+        b.Text = (c.grew and "^ " or "  ") .. c.name .. "  =  " .. fmtVal(c)
+        b.TextColor3 = Color3.new(1, 1, 1)
+        b.Font = Enum.Font.Gotham
+        b.TextSize = 12
+        b.TextXAlignment = Enum.TextXAlignment.Left
+        b.TextTruncate = Enum.TextTruncate.AtEnd
+        b.LayoutOrder = i
+        b.ZIndex = 71
+        b.Parent = listFrame
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+        b.MouseButton1Click:Connect(function()
+            balSavedKey = c.key
+            saveKey(c.key)
+            balChosen = c
+            balMode = "saved pick"
+            updateDisplay()
+            listFrame.Visible = false
+            print("[Farm] Balance saved:", c.key)
+        end)
     end
-    balChosen = balCands[(idx % #balCands) + 1]
-    print("[Farm] Balance candidates (now showing #" .. ((idx % #balCands) + 1) .. "):")
-    for i, c in ipairs(balCands) do
-        print("  #" .. i, c.key, "=", c.val)
+    listFrame.Visible = true
+end
+
+pickBtn.MouseButton1Click:Connect(function()
+    if listFrame.Visible then
+        listFrame.Visible = false
+    else
+        openPickList()
     end
 end)
+nowBtn.MouseButton1Click:Connect(function() pcall(sample) end)
 
 task.spawn(function()
+    task.wait(2)
+    pcall(sample)
     while balFrame.Parent do
-        if balChosen and not candAlive(balChosen) then balChosen = nil end
-        if not balChosen and tick() - balLastScan > 3 then
-            refreshCands()
-            -- with a typed balance: lock onto the first match as soon as it appears
-            if balTarget and balCands[1] then
-                balChosen = balCands[1]
-                print("[Farm] Balance matched:", balChosen.key, "=", balChosen.val)
-            end
-        end
-
-        local c = balChosen or balCands[1]
-        if c and candAlive(c) then
-            local v = c.get()
-            if type(v) == "number" then
-                balNumber.Text = withCommas(v)
-            else
-                balNumber.Text = tostring(v)
-            end
-            srcLbl.Text = (balChosen and "locked: " or "auto guess: ") .. c.name
-        else
-            balNumber.Text = "?"
-            if balTarget then
-                srcLbl.Text = "no number near " .. withCommas(balTarget) .. " yet - open shop/inventory"
-            else
-                srcLbl.Text = "type your real balance below"
-            end
-        end
-        gainLbl.Text = "+" .. coinsCollected .. " collected this session"
         task.wait(1)
+        local age = tick() - lastSample
+        if age >= BAL_INTERVAL then
+            pcall(sample)
+            age = 0
+        end
+        local left = math.max(0, math.ceil(BAL_INTERVAL - age))
+        local src = balChosen and (" | " .. balChosen.name) or ""
+        statusLbl.Text = balMode .. src .. " | next in " .. left .. "s"
+        gainLbl.Text = "+" .. coinsCollected .. " collected this session"
     end
 end)
 
