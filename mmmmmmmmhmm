@@ -770,7 +770,7 @@ end)
 -- =========================================================
 local balFrame = Instance.new("Frame")
 balFrame.Name = "BalanceCounter"
-balFrame.Size = UDim2.fromOffset(270, 140)
+balFrame.Size = UDim2.fromOffset(270, 172)
 balFrame.Position = UDim2.new(1, -290, 0.3, 0)
 balFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
 balFrame.BackgroundTransparency = 0.15
@@ -824,13 +824,28 @@ local srcLbl = Instance.new("TextLabel")
 srcLbl.Size = UDim2.new(1, -12, 0, 18)
 srcLbl.Position = UDim2.new(0, 6, 1, -44)
 srcLbl.BackgroundTransparency = 1
-srcLbl.Text = "searching..."
+srcLbl.Text = "type your real balance below"
 srcLbl.TextColor3 = Color3.fromRGB(150, 140, 200)
 srcLbl.Font = Enum.Font.Gotham
 srcLbl.TextSize = 11
 srcLbl.TextTruncate = Enum.TextTruncate.AtEnd
 srcLbl.ZIndex = 61
 srcLbl.Parent = balFrame
+
+local matchBox = Instance.new("TextBox")
+matchBox.Size = UDim2.new(1, -16, 0, 22)
+matchBox.Position = UDim2.new(0, 8, 1, -70)
+matchBox.BackgroundColor3 = Color3.fromRGB(28, 22, 55)
+matchBox.PlaceholderText = "type your real coins (e.g. 5000) + Enter"
+matchBox.Text = ""
+matchBox.TextColor3 = Color3.new(1, 1, 1)
+matchBox.PlaceholderColor3 = Color3.fromRGB(130, 120, 180)
+matchBox.Font = Enum.Font.GothamBold
+matchBox.TextSize = 12
+matchBox.ClearTextOnFocus = false
+matchBox.ZIndex = 62
+matchBox.Parent = balFrame
+Instance.new("UICorner", matchBox).CornerRadius = UDim.new(0, 5)
 
 local nextBtn = Instance.new("TextButton")
 nextBtn.Size = UDim2.fromOffset(64, 22)
@@ -844,7 +859,7 @@ nextBtn.ZIndex = 62
 nextBtn.Parent = balFrame
 Instance.new("UICorner", nextBtn).CornerRadius = UDim.new(0, 6)
 
--- Parse a number out of label text ("5,000", "5000 Coins", "1.2K"). Bag counters like "12/40" are ignored.
+-- Parse a number out of text ("5,000", "5000 Coins", "1.2K"). "12/40" style bag counters are ignored.
 local function parseNum(t)
     if t:find("/") then return nil end
     local s = t:match("(%d[%d,%.]*)")
@@ -858,15 +873,44 @@ local function parseNum(t)
     return n
 end
 
+local function withCommas(n)
+    local s = tostring(math.floor(n))
+    local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return (r:gsub("^,", ""))
+end
+
+local function shortName(o)
+    local par = o.Parent and o.Parent.Name or "?"
+    return par .. "/" .. o.Name
+end
+
+local balTarget = nil   -- the balance the user typed (nil = automatic guess)
+
+-- Every place a balance could live: number values / attributes on the player,
+-- and number text in any UI label (works even when the label is hidden).
 local function buildCandidates()
     local list = {}
-    local ls = lp:FindFirstChild("leaderstats")
-    if ls then
-        for _, v in ipairs(ls:GetChildren()) do
-            if v:IsA("ValueBase") and type(v.Value) == "number" then
-                local n = v.Name:lower()
-                list[#list + 1] = {obj = v, val = v.Value, score = (n:find("coin") or n:find("candy")) and 3 or 1}
-            end
+    local function nameScore(n)
+        n = n:lower()
+        return (n:find("coin") or n:find("candy") or n:find("cash") or n:find("money") or n:find("gold")) and 3 or 1
+    end
+
+    for _, d in ipairs(lp:GetDescendants()) do
+        if d:IsA("ValueBase") and type(d.Value) == "number" then
+            list[#list + 1] = {
+                key = d:GetFullName(), name = shortName(d), obj = d,
+                val = d.Value, score = nameScore(d.Name),
+                get = function() return d.Value end,
+            }
+        end
+    end
+    for k, v in pairs(lp:GetAttributes()) do
+        if type(v) == "number" then
+            list[#list + 1] = {
+                key = "attr:" .. tostring(k), name = "attribute " .. tostring(k), obj = lp,
+                val = v, score = nameScore(tostring(k)),
+                get = function() return lp:GetAttribute(k) end,
+            }
         end
     end
     for _, d in ipairs(pg:GetDescendants()) do
@@ -886,35 +930,44 @@ local function buildCandidates()
                     end
                     p = p.Parent
                 end
-                if score >= 1 then
-                    list[#list + 1] = {obj = d, val = val, score = score}
+                if balTarget or score >= 1 then
+                    list[#list + 1] = {
+                        key = d:GetFullName(), name = shortName(d), obj = d,
+                        val = val, score = score,
+                        get = function() return d.Text end,
+                    }
                 end
             end
         end
     end
-    -- name-matched labels first, then biggest number first
-    table.sort(list, function(a, b)
-        local ag, bg = a.score >= 2, b.score >= 2
-        if ag ~= bg then return ag end
-        if a.val ~= b.val then return a.val > b.val end
-        return a.score > b.score
-    end)
+
+    if balTarget then
+        -- keep only numbers close to what the user really has, closest first
+        local out = {}
+        for _, c in ipairs(list) do
+            if c.val > 0 and math.abs(c.val - balTarget) <= balTarget * 0.25 then
+                c.diff = math.abs(c.val - balTarget)
+                out[#out + 1] = c
+            end
+        end
+        table.sort(out, function(a, b)
+            if a.diff ~= b.diff then return a.diff < b.diff end
+            return a.score > b.score
+        end)
+        list = out
+    else
+        table.sort(list, function(a, b)
+            local ag, bg = a.score >= 2, b.score >= 2
+            if ag ~= bg then return ag end
+            if a.val ~= b.val then return a.val > b.val end
+            return a.score > b.score
+        end)
+    end
     while #list > 30 do table.remove(list) end
     return list
 end
 
-local function withCommas(n)
-    local s = tostring(math.floor(n))
-    local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-    return (r:gsub("^,", ""))
-end
-
-local function shortName(o)
-    local par = o.Parent and o.Parent.Name or "?"
-    return par .. "/" .. o.Name
-end
-
-local balChosen = nil   -- object picked with NEXT (nil = automatic)
+local balChosen = nil   -- locked candidate
 local balCands = {}
 local balLastScan = 0
 
@@ -923,44 +976,67 @@ local function refreshCands()
     balLastScan = tick()
 end
 
+local function candAlive(c)
+    return c and c.obj and c.obj.Parent ~= nil
+end
+
+matchBox.FocusLost:Connect(function()
+    local t = parseNum(matchBox.Text or "")
+    balTarget = (t and t > 0) and t or nil
+    balChosen = nil
+    refreshCands()
+    if balTarget and balCands[1] then
+        balChosen = balCands[1]
+        print("[Farm] Balance matched:", balChosen.key, "=", balChosen.val)
+    end
+end)
+
 nextBtn.MouseButton1Click:Connect(function()
     refreshCands()
     if #balCands == 0 then
-        srcLbl.Text = "nothing found - open shop/inventory"
+        srcLbl.Text = "nothing found - open shop/inventory first"
         return
     end
-    local cur = balChosen or balCands[1].obj
+    local cur = balChosen or balCands[1]
     local idx = 1
     for i, c in ipairs(balCands) do
-        if c.obj == cur then idx = i break end
+        if c.key == cur.key then idx = i break end
     end
-    local nxt = balCands[(idx % #balCands) + 1]
-    balChosen = nxt.obj
-    print("[Farm] Balance candidates (picked #" .. ((idx % #balCands) + 1) .. "):")
+    balChosen = balCands[(idx % #balCands) + 1]
+    print("[Farm] Balance candidates (now showing #" .. ((idx % #balCands) + 1) .. "):")
     for i, c in ipairs(balCands) do
-        print("  #" .. i, c.obj:GetFullName(), "=", c.val)
+        print("  #" .. i, c.key, "=", c.val)
     end
 end)
 
 task.spawn(function()
     while balFrame.Parent do
+        if balChosen and not candAlive(balChosen) then balChosen = nil end
         if not balChosen and tick() - balLastScan > 3 then
             refreshCands()
-        end
-        if balChosen and not balChosen.Parent then balChosen = nil end
-
-        local o = balChosen or (balCands[1] and balCands[1].obj)
-        if o and o.Parent then
-            if o:IsA("ValueBase") then
-                local v = o.Value
-                balNumber.Text = (type(v) == "number") and withCommas(v) or tostring(v)
-            else
-                balNumber.Text = o.Text
+            -- with a typed balance: lock onto the first match as soon as it appears
+            if balTarget and balCands[1] then
+                balChosen = balCands[1]
+                print("[Farm] Balance matched:", balChosen.key, "=", balChosen.val)
             end
-            srcLbl.Text = (balChosen and "picked: " or "auto: ") .. shortName(o) .. "  (press NEXT if wrong)"
+        end
+
+        local c = balChosen or balCands[1]
+        if c and candAlive(c) then
+            local v = c.get()
+            if type(v) == "number" then
+                balNumber.Text = withCommas(v)
+            else
+                balNumber.Text = tostring(v)
+            end
+            srcLbl.Text = (balChosen and "locked: " or "auto guess: ") .. c.name
         else
             balNumber.Text = "?"
-            srcLbl.Text = "not found - open shop/inventory, then press NEXT"
+            if balTarget then
+                srcLbl.Text = "no number near " .. withCommas(balTarget) .. " yet - open shop/inventory"
+            else
+                srcLbl.Text = "type your real balance below"
+            end
         end
         gainLbl.Text = "+" .. coinsCollected .. " collected this session"
         task.wait(1)
@@ -1414,6 +1490,8 @@ end)
 -- =========================================================
 task.spawn(function()
     local ready = false
+    noRender = true
+    setNoRenderMode(true) -- 3D rendering always OFF
 
     for _ = 1, 120 do
         local ch = lp.Character
