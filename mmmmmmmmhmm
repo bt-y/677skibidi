@@ -5,13 +5,10 @@ print("[mm2 coins farm] Place-gate | Surface | speed 18 | no HTTP | lightweight 
 -- (SERVICES)
 -- =========================================================
 local P = game:GetService("Players")
-local TS = game:GetService("TweenService")
 local RS = game:GetService("RunService")
 local VU = game:GetService("VirtualUser")
-local HS = game:GetService("HttpService")
 local RPS = game:GetService("ReplicatedStorage")
 local LG = game:GetService("Lighting")
-local UIS = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 
@@ -87,14 +84,6 @@ task.spawn(function()
     local keepName = { mm2FarmLight = true, mm2Farm = true }
     local function stripGui(g)
         pcall(function() g.Enabled = false end)
-        for _, d in ipairs(g:GetDescendants()) do
-            pcall(function()
-                if d:IsA("GuiObject") then
-                    d.Visible = false
-                    d.BackgroundTransparency = 1
-                end
-            end)
-        end
         pcall(function() g:Destroy() end)
     end
     local tEnd = tick() + 10
@@ -148,7 +137,6 @@ local function copyJoinCode()
 end
 
 -- =========================================================
--- =========================================================
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
@@ -160,10 +148,7 @@ local lastCollectTick = tick()
 local antiAfk = true
 local resetOnFull = true
 local performanceMode = false
-local infJump = false
-local jumpPower = 50
 local coinMode = "Spread"
-local farmMode = "Surface" -- surface only
 local noclipOn = false
 local noRender = false
 local coinDelay = 0.5
@@ -175,6 +160,12 @@ local moveToken = 0
 local playerNoclip = false
 local realCoins = 0
 local realMax = 40
+
+-- FIX: how high above a coin we hover, and the launch-guard state
+local COIN_HOVER = 3        -- studs above coin centre (keeps legs out of the floor)
+local LAUNCH_Y = 15         -- if we get pushed this far up while NOT moving -> snap back
+local moving = false        -- true while the script is driving the character
+local lastSafeCF = nil      -- last position the script itself put us at
 
 local function applyNoclip(on)
     local ch = lp.Character
@@ -197,6 +188,26 @@ local function setPlayerNoclipEnabled(on)
         applyPlayerNoclipToChar(lp.Character)
     else
         if not noclipOn then applyNoclip(false) end
+    end
+end
+
+-- FIX: temporary collision-off while moving. Only parts that were solid are
+-- touched, and exactly those are restored (no accessories become solid).
+local function collideOffTemp(ch)
+    local saved = {}
+    for _, p in ipairs(ch:GetDescendants()) do
+        if p:IsA("BasePart") and p.CanCollide then
+            saved[#saved + 1] = p
+            p.CanCollide = false
+        end
+    end
+    return saved
+end
+
+local function collideRestore(saved)
+    if noclipOn or playerNoclip then return end
+    for _, p in ipairs(saved) do
+        if p.Parent then p.CanCollide = true end
     end
 end
 
@@ -250,110 +261,73 @@ local function isProtectedPart(v)
     return false
 end
 
+-- FIX: no closure per part, yields every 400 parts, never runs twice at once.
+-- (Old version froze the client for seconds and re-ran every 5s.)
+local function lightenPart(v)
+    if isProtectedPart(v) then return end
+    if v:IsA("Decal") or v:IsA("Texture") then
+        v:Destroy()
+    elseif v:IsA("SpecialMesh") or v:IsA("FileMesh") or v:IsA("CylinderMesh")
+        or v:IsA("BlockMesh") or v:IsA("DataModelMesh") then
+        v:Destroy()
+    elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam")
+        or v:IsA("Fire") or v:IsA("Smoke") or v:IsA("Sparkles") then
+        v.Enabled = false
+    elseif v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") then
+        v.Enabled = false
+    elseif v:IsA("MeshPart") then
+        v.TextureID = ""
+        if v.Size.Magnitude > 6 then
+            v.Material = Enum.Material.SmoothPlastic
+            v.Reflectance = 0
+        end
+    elseif v:IsA("BasePart") then
+        v.Material = Enum.Material.SmoothPlastic
+        v.Reflectance = 0
+    end
+end
+
+local lightBusy = false
 local function makeGameLightweight()
-    pcall(function()
-        LG.GlobalShadows = false
-        LG.FogEnd = 9e9
-        LG.Brightness = 2
+    if lightBusy then return end
+    lightBusy = true
+    performanceMode = true
+    task.spawn(function()
+        pcall(function()
+            LG.GlobalShadows = false
+            LG.FogEnd = 9e9
+            LG.Brightness = 2
+        end)
+        pcall(function()
+            local st = settings()
+            if st and st.Rendering then
+                st.Rendering.QualityLevel = Enum.QualityLevel.Level01
+            end
+        end)
+        pcall(function()
+            LG.Technology = Enum.Technology.Legacy
+        end)
+        local n = 0
+        for _, v in ipairs(workspace:GetDescendants()) do
+            pcall(lightenPart, v)
+            n = n + 1
+            if n % 400 == 0 then task.wait() end
+        end
+        lightBusy = false
     end)
+end
+
+-- FIX: "No Render" now turns off 3D rendering entirely (huge FPS/CPU gain
+-- with many instances) instead of looping over every part in the map.
+local function setNoRenderMode(on)
+    noRender = on
+    pcall(function() RS:Set3dRenderingEnabled(not on) end)
     pcall(function()
         local st = settings()
         if st and st.Rendering then
-            st.Rendering.QualityLevel = Enum.QualityLevel.Level01
+            st.Rendering.QualityLevel = on and Enum.QualityLevel.Level01 or Enum.QualityLevel.Automatic
         end
     end)
-    pcall(function()
-        LG.Technology = Enum.Technology.Legacy
-    end)
-    for _, v in ipairs(workspace:GetDescendants()) do
-        pcall(function()
-            if isProtectedPart(v) then return end
-            if v:IsA("Decal") or v:IsA("Texture") then
-                v:Destroy()
-            elseif v:IsA("SpecialMesh") or v:IsA("FileMesh") or v:IsA("CylinderMesh")
-                or v:IsA("BlockMesh") or v:IsA("DataModelMesh") then
-                v:Destroy()
-            elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam")
-                or v:IsA("Fire") or v:IsA("Smoke") or v:IsA("Sparkles") then
-                v.Enabled = false
-            elseif v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") then
-                v.Enabled = false
-            elseif v:IsA("MeshPart") then
-                -- strip visuals, keep collision volume if needed for map feel
-                v.TextureID = ""
-                if v.Size.Magnitude > 6 then
-                    v.Material = Enum.Material.SmoothPlastic
-                    v.Reflectance = 0
-                end
-            elseif v:IsA("BasePart") then
-                v.Material = Enum.Material.SmoothPlastic
-                v.Reflectance = 0
-                -- decals parented under parts already destroyed above as Decal instances
-            end
-        end)
-    end
-    performanceMode = true
-end
-
-local function enablePerformanceMode()
-    makeGameLightweight()
-end
-
-local function setNoRenderMode(on)
-    noRender = on
-    pcall(function()
-        if on then
-            pcall(function()
-                local st = settings()
-                if st and st.Rendering then
-                    st.Rendering.QualityLevel = Enum.QualityLevel.Level01
-                end
-            end)
-            LG.FogEnd = 0
-            LG.Brightness = 0
-            workspace.CurrentCamera.FieldOfView = 1
-            for _, v in ipairs(workspace:GetDescendants()) do
-                if v:IsA("BasePart") and not v:IsDescendantOf(lp.Character) then
-                    v.LocalTransparencyModifier = 1
-                end
-            end
-        else
-            pcall(function()
-                local st = settings()
-                if st and st.Rendering then
-                    st.Rendering.QualityLevel = Enum.QualityLevel.Automatic
-                end
-            end)
-            LG.FogEnd = 100000
-            LG.Brightness = 1
-            workspace.CurrentCamera.FieldOfView = 70
-            for _, v in ipairs(workspace:GetDescendants()) do
-                if v:IsA("BasePart") then v.LocalTransparencyModifier = 0 end
-            end
-        end
-    end)
-end
-
-local function getRole(pl)
-    local ok, roles = pcall(function()
-        local r = RPS:FindFirstChild("GetPlayerData", true)
-        if r then return r:InvokeServer() end
-    end)
-    if ok and roles and roles[pl.Name] then
-        return roles[pl.Name].Role or "Innocent"
-    end
-    local ch = pl.Character
-    if ch then
-        if ch:FindFirstChild("Knife") or (pl.Backpack and pl.Backpack:FindFirstChild("Knife")) then return "Murderer" end
-        if ch:FindFirstChild("Gun") or (pl.Backpack and pl.Backpack:FindFirstChild("Gun")) then return "Sheriff" end
-    end
-    return "Innocent"
-end
-
-local function getMurderer()
-    for _, pl in ipairs(P:GetPlayers()) do
-        if getRole(pl) == "Murderer" then return pl end
-    end
 end
 
 -- =========================================================
@@ -363,119 +337,84 @@ local function removeAllDecals()
     makeGameLightweight()
 end
 
--- Cached coins (full GetDescendants every loop was causing 5-10s freezes)
-local coinCache = {}
-local lastCoinScan = 0
+-- FIX: coins are tracked through the CoinContainer's ChildAdded/ChildRemoved
+-- events. The old code did a full workspace:GetDescendants() scan 2-3 times
+-- per coin plus a DescendantAdded hook on the whole workspace - that was the
+-- main source of lag/slowness.
+local coinSet = {}
+local coinContainer = nil
+local connAdded, connRemoved
+local lastContainerScan = 0
+local lastFallbackScan = 0
 
-local function isCoinPart(v)
-    if not v or not v.Parent or visitedCoins[v] then return false end
-    if not v:IsA("BasePart") then return false end
-    local n = v.Name
+local function isCoinName(n)
     return n == "Coin_Server" or n == "Coin" or n == "Coin_Client"
 end
 
-local function rebuildCoinCache()
-    coinCache = {}
-    -- Prefer CoinContainer (fast + reliable)
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "CoinContainer" then
-            for _, child in ipairs(obj:GetChildren()) do
-                if isCoinPart(child) then
-                    table.insert(coinCache, child)
-                end
-            end
-        end
-    end
-    if #coinCache == 0 then
-        for _, v in ipairs(workspace:GetDescendants()) do
-            if isCoinPart(v) then
-                table.insert(coinCache, v)
-            end
-        end
-    end
-    lastCoinScan = tick()
-    return #coinCache
+local function isCoinPart(v)
+    if not v or not v.Parent or visitedCoins[v] then return false end
+    return v:IsA("BasePart") and isCoinName(v.Name)
 end
 
-workspace.DescendantAdded:Connect(function(obj)
-    task.defer(function()
-        if isCoinPart(obj) then
-            table.insert(coinCache, obj)
-        elseif obj.Name == "TouchInterest" or obj.ClassName == "TouchTransmitter" then
-            local p = obj.Parent
-            if isCoinPart(p) then table.insert(coinCache, p) end
-        end
+local function hookContainer(c)
+    if connAdded then connAdded:Disconnect() end
+    if connRemoved then connRemoved:Disconnect() end
+    coinContainer = c
+    coinSet = {}
+    for _, ch in ipairs(c:GetChildren()) do
+        if ch:IsA("BasePart") and isCoinName(ch.Name) then coinSet[ch] = true end
+    end
+    connAdded = c.ChildAdded:Connect(function(ch)
+        if ch:IsA("BasePart") and isCoinName(ch.Name) then coinSet[ch] = true end
     end)
-end)
+    connRemoved = c.ChildRemoved:Connect(function(ch)
+        coinSet[ch] = nil
+    end)
+end
+
+local function rebuildCoinCache()
+    if coinContainer and coinContainer.Parent then return end
+    local now = tick()
+    if now - lastContainerScan < 0.5 then return end
+    lastContainerScan = now
+    local c = workspace:FindFirstChild("CoinContainer", true)
+    if c then
+        hookContainer(c)
+        return
+    end
+    -- fallback: loose coins (rare) - heavy scan, so only every 5s
+    if now - lastFallbackScan < 5 then return end
+    lastFallbackScan = now
+    coinSet = {}
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if isCoinPart(v) then coinSet[v] = true end
+    end
+end
 
 task.spawn(function()
-    task.wait(0.5)
-    rebuildCoinCache()
     while true do
-        task.wait(autoFarm and 0.4 or 2)
-        rebuildCoinCache()
+        task.wait(0.5)
+        pcall(rebuildCoinCache)
     end
 end)
 
--- Hidden/secret MM2 maps are not near 0,0,0 (logs showed Z~9000).
--- Use densest coin cluster instead of absolute world bounds.
 local function getCoins()
+    rebuildCoinCache()
     local list = {}
-    for i = #coinCache, 1, -1 do
-        local v = coinCache[i]
+    for v in pairs(coinSet) do
         if isCoinPart(v) then
-            table.insert(list, v)
-        else
-            table.remove(coinCache, i)
-        end
-    end
-    if #list == 0 then
-        rebuildCoinCache()
-        for _, v in ipairs(coinCache) do
-            if isCoinPart(v) then table.insert(list, v) end
+            list[#list + 1] = v
+        elseif not v.Parent then
+            coinSet[v] = nil
         end
     end
     return list
 end
 
-local function readCoinGui()
-    pcall(function()
-        for _, g in ipairs(pg:GetDescendants()) do
-            if g:IsA("TextLabel") or g:IsA("TextButton") then
-                local t = g.Text or ""
-                local a, b = string.match(t, "(%d+)%s*/%s*(%d+)")
-                if a and b then
-                    local cur, mx = tonumber(a), tonumber(b)
-                    if cur and mx and mx >= 10 and mx <= 80 then
-                        realCoins = cur
-                        realMax = mx
-                        return
-                    end
-                end
-            end
-        end
-    end)
-end
-
--- Safe move: duration = distance/speed (faster response, less idle delay)
 local function coinStillValid(coin)
     if not coin or not coin.Parent or visitedCoins[coin] then return false end
     if not coin:IsA("BasePart") then return false end
-    local name = coin.Name
-    if name ~= "Coin_Server" and name ~= "Coin" and name ~= "Coin_Client" then
-        return false
-    end
-    -- Some MM2 coin instances do not expose TouchInterest to the client.
-    -- Do not discard an otherwise valid coin just because that child is absent.
-    return true
-end
-
-local FLAT = CFrame.Angles(math.rad(90), 0, 0)
-
--- Scan for a better live coin while moving (mid-travel switch)
--- Per-account salt so alts don't always roll the same random
-local function accountSalt()
-    return (lp.UserId % 997) + (lp.UserId % 17) * 13
+    return isCoinName(coin.Name)
 end
 
 local function listLiveCoins(root, maxDist)
@@ -501,7 +440,6 @@ local function spreadPick(list)
     for _, e in ipairs(list) do
         table.insert(ranked, e)
     end
-    -- Same order on every client (position hash), not "who is closest"
     table.sort(ranked, function(a, b)
         local ax, az = a.obj.Position.X, a.obj.Position.Z
         local bx, bz = b.obj.Position.X, b.obj.Position.Z
@@ -523,7 +461,6 @@ local function spreadPick(list)
         preferred = ranked
     end
 
-    -- Among this account's slice, take nearest; tiny random among top 3
     table.sort(preferred, function(a, b) return a.dist < b.dist end)
     local pool = math.min(3, #preferred)
     local pick = preferred[math.random(1, pool)]
@@ -532,13 +469,11 @@ end
 
 -- Mid-travel: only retarget if current coin is DEAD (taken).
 -- In Closest mode, also allow switch to a clearly closer coin.
--- In Spread mode, do NOT steal toward the global closest (that makes all alts stack).
 local function findBetterCoin(root, current, remainingDist)
     if current and coinStillValid(current) then
         if coinMode == "Spread" then
-            return nil -- keep current target; only abandon when taken
+            return nil
         end
-        -- Closest: switch if another coin is clearly nearer than remaining path
         local list = listLiveCoins(root, searchRange)
         if #list == 0 then return nil end
         local best = list[1]
@@ -547,7 +482,6 @@ local function findBetterCoin(root, current, remainingDist)
         end
         return nil
     end
-    -- current invalid/taken -> pick a new one
     local list = listLiveCoins(root, searchRange)
     if #list == 0 then return nil end
     if coinMode == "Closest" then
@@ -556,16 +490,18 @@ local function findBetterCoin(root, current, remainingDist)
     return spreadPick(list)
 end
 
--- Surface move: simple CFrame path above coin (no walk-anim / no forced noclip)
+-- Surface move: CFrame path above coin.
 -- returns: reached (bool), newTarget (coin or nil)
-local function moveSurface(root, target, speed)
+local function moveSurfaceInner(root, target, speed)
     if not root or not root.Parent or not target then return false, nil end
     speed = math.clamp(tonumber(speed) or walkSpeed or 16, 5, 28)
-    local dest = target.Position + Vector3.new(0, 2.5, 0)
+    local hoverOffset = Vector3.new(0, COIN_HOVER, 0)
+    local dest = target.Position + hoverOffset
     local startPos = root.Position
     local dist = (dest - startPos).Magnitude
     if dist < 3.5 then
         root.CFrame = CFrame.new(dest)
+        root.AssemblyLinearVelocity = Vector3.zero
         return true, nil
     end
     local duration = math.clamp(dist / speed, 0.08, 4)
@@ -578,7 +514,7 @@ local function moveSurface(root, target, speed)
             local better = findBetterCoin(root, nil, math.huge)
             return false, better
         end
-        dest = target.Position + Vector3.new(0, 2.5, 0)
+        dest = target.Position + hoverOffset
         local remaining = (dest - root.Position).Magnitude
         local better = findBetterCoin(root, target, remaining)
         if better then
@@ -586,102 +522,50 @@ local function moveSurface(root, target, speed)
         end
         local alpha = math.min((tick() - t0) / duration, 1)
         local s = alpha * alpha * (3 - 2 * alpha)
-        local pos = startPos:Lerp(dest, s)
-        -- refresh dest mid-path for moving accuracy
-        dest = target.Position + Vector3.new(0, 2.5, 0)
-        pos = startPos:Lerp(dest, s)
-        root.CFrame = CFrame.new(pos)
+        root.CFrame = CFrame.new(startPos:Lerp(dest, s))
         root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
         if alpha >= 1 then return true, nil end
         task.wait()
     end
     return false, nil
 end
 
-local function moveFlat(root, target, speed)
-    if not root or not root.Parent or not target then return false, nil end
-    applyNoclip(true)
-    speed = math.clamp(speed or walkSpeed or 22, 8, 28)
-    local dest = target.Position
-    local startPos = root.Position
-    local dist = (dest - startPos).Magnitude
-    if dist < 1.8 then
-        root.CFrame = CFrame.new(dest) * FLAT
+-- FIX (launch bug): collisions are switched off ONLY while the script drives
+-- the character, velocity is zeroed, and collisions come back only after the
+-- character sits at a safe hover height. Before, the character was snapped
+-- down to coin+1.5 with collisions ON, so its legs ended up inside the floor
+-- and Roblox's physics depenetration threw it far up into the air.
+local function moveSurface(root, target, speed)
+    local ch = lp.Character
+    if not ch or not root then return false, nil end
+    moving = true
+    local saved = collideOffTemp(ch)
+    local ok, reached, newT = pcall(moveSurfaceInner, root, target, speed)
+    if root and root.Parent then
         root.AssemblyLinearVelocity = Vector3.zero
-        return true, nil
+        root.AssemblyAngularVelocity = Vector3.zero
+        lastSafeCF = root.CFrame
     end
-    local duration = math.clamp(dist / speed, 0.05, 3)
-    local t0 = tick()
-    local myToken = moveToken
-    while root and root.Parent do
-        if myToken ~= moveToken then return false, nil end
-        if not coinStillValid(target) then
-            visitedCoins[target] = true
-            local better = findBetterCoin(root, nil, math.huge)
-            return false, better
-        end
-        local remaining = (dest - root.Position).Magnitude
-        local better = findBetterCoin(root, target, remaining)
-        if better then
-            return false, better
-        end
-        local alpha = math.min((tick() - t0) / duration, 1)
-        local p = startPos:Lerp(dest, alpha)
-        root.CFrame = CFrame.new(p) * FLAT
-        root.AssemblyLinearVelocity = Vector3.zero
-        if alpha >= 1 then return true, nil end
-        task.wait()
-    end
-    return false, nil
+    collideRestore(saved)
+    moving = false
+    if not ok then return false, nil end
+    return reached, newT
 end
 
 local function touchCoin(coin, root)
     if not coin or not coin.Parent or not root then return end
-    if type(firetouchinterest) == "function" then
-        pcall(function()
-            firetouchinterest(root, coin, 0)
-            task.wait(0.01)
-            firetouchinterest(root, coin, 1)
-        end)
-    end
-end
-
-local function touchCoinFast(coin, root)
-    if not coin or not root then return end
+    if type(firetouchinterest) ~= "function" then return end
     for _ = 1, 2 do
         pcall(function()
-            if firetouchinterest then
-                firetouchinterest(root, coin, 0)
-                firetouchinterest(root, coin, 1)
-                firetouchinterest(coin, root, 0)
-                firetouchinterest(coin, root, 1)
-            end
+            firetouchinterest(root, coin, 0)
+            firetouchinterest(root, coin, 1)
+            firetouchinterest(coin, root, 0)
+            firetouchinterest(coin, root, 1)
         end)
         task.wait(0.01)
     end
 end
-
--- FastUnder = same collector as Surface (upright, above coin, mid-travel switch)
--- Flat pose / under-map paths were dragging into void and missing coins.
--- There is NO client API to "see" Invalid position anticheat before a kick.
--- Safety = no teleport + moderate speed + your CD (set to 2 if you want).
-local function moveFastUnder(root, hum, target, speed)
-    if hum then hum.AutoRotate = true end
-    applyNoclip(true)
-    -- reuse proven surface mover (retargets if coin is taken mid-path)
-    return moveSurface(root, target, speed)
-end
-
-local function getPing()
-    local ok, ping = pcall(function()
-        return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
-    end)
-    return ok and ping or 0
-end
-
-local TP_IF_FAR = 220
-local TP_COOLDOWN = 8
-local lastTpTick = 0
 
 -- Go to coin; supports mid-travel retarget. Returns true if collected attempt done.
 local function goToCoin(root, hum, coin, speed)
@@ -699,31 +583,18 @@ local function goToCoin(root, hum, coin, speed)
         if hum then
             hum.PlatformStand = false
             hum.Sit = false
-        end
-        root.AssemblyLinearVelocity = Vector3.zero
-        moveToken = moveToken + 1
-        local reached, newT
-        if hum then
             hum.AutoRotate = true
-            hum.PlatformStand = false
-            hum.Sit = false
         end
-        if noclipOn then applyNoclip(true) end
-        reached, newT = moveSurface(root, current, speed)
+        moveToken = moveToken + 1
+        local reached, newT = moveSurface(root, current, speed)
         if newT and newT ~= current then
             current = newT
         elseif reached then
-            -- Quick touch then ALWAYS leave this coin (no 2s hover / no retry loop)
-            if current and current.Parent then
-                root.CFrame = CFrame.new(current.Position + Vector3.new(0, 1.5, 0))
-                touchCoin(current, root)
-                touchCoinFast(current, root)
-            end
-            -- Blacklist immediately so next loop picks a DIFFERENT coin
+            -- touch from the hover position (no snapping down into the floor)
+            touchCoin(current, root)
             if current then visitedCoins[current] = true end
             return true
         else
-            -- move aborted (retarget fail / token cancel) - still blacklist to avoid sticky target
             if current then visitedCoins[current] = true end
             return false
         end
@@ -737,10 +608,24 @@ local function pickTarget(candidates)
     if coinMode == "Closest" then
         return candidates[1].obj
     end
-    -- Spread: distance + per-account hash (not pure random closest-5)
     return spreadPick(candidates)
 end
 
+-- FIX (launch bug, safety net): if something still pushes the character far
+-- above the last place the script put it while the script is NOT moving it,
+-- put it straight back and kill the velocity.
+RS.Heartbeat:Connect(function()
+    if not autoFarm or moving or not lastSafeCF then return end
+    local ch = lp.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    if root.Position.Y - lastSafeCF.Position.Y > LAUNCH_Y then
+        warn("[Farm] Launch detected (+" .. math.floor(root.Position.Y - lastSafeCF.Position.Y) .. " studs) - snapping back")
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = lastSafeCF
+    end
+end)
 
 -- (GUI)
 -- =========================================================
@@ -769,19 +654,20 @@ stroke.Thickness = 2.4
 stroke.Color = Color3.fromRGB(120, 90, 255)
 stroke.Parent = main
 
--- Soft blue <-> purple pulse on border
+-- Soft blue <-> purple pulse on border (only while panel is visible)
 task.spawn(function()
     local t = 0
     while main.Parent do
-        t = t + task.wait(0.04)
-        local p = (math.sin(t * 1.6) + 1) / 2
-        -- blue (70,120,255) -> purple (160,70,255)
-        stroke.Color = Color3.fromRGB(
-            math.floor(70 + p * 90),
-            math.floor(120 - p * 50),
-            255
-        )
-        stroke.Thickness = 2 + p * 1.1
+        t = t + task.wait(0.1)
+        if main.Visible then
+            local p = (math.sin(t * 1.6) + 1) / 2
+            stroke.Color = Color3.fromRGB(
+                math.floor(70 + p * 90),
+                math.floor(120 - p * 50),
+                255
+            )
+            stroke.Thickness = 2 + p * 1.1
+        end
     end
 end)
 
@@ -789,7 +675,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -90, 0, 34)
 title.Position = UDim2.new(0, 12, 0, 6)
 title.BackgroundTransparency = 1
-title.Text = "mm2 coins farm | v2026.12.16-hidden"
+title.Text = "mm2 coins farm | v2026.12.19-fix"
 title.TextColor3 = Color3.fromRGB(180, 160, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 16
@@ -821,7 +707,6 @@ close.Font = Enum.Font.GothamBold
 close.TextSize = 14
 close.Parent = main
 Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
--- X only hides main panel (keeps floating toggle + farm running)
 close.MouseButton1Click:Connect(function()
     main.Visible = false
 end)
@@ -845,23 +730,6 @@ local hideStroke = Instance.new("UIStroke")
 hideStroke.Color = Color3.fromRGB(140, 120, 255)
 hideStroke.Thickness = 2
 hideStroke.Parent = hideBtn
-task.spawn(function()
-    local t = 0
-    while hideBtn.Parent do
-        t = t + task.wait(0.05)
-        local p = (math.sin(t * 1.8) + 1) / 2
-        hideBtn.BackgroundColor3 = Color3.fromRGB(
-            math.floor(55 + p * 40),
-            math.floor(40 + p * 30),
-            math.floor(160 + p * 60)
-        )
-        hideStroke.Color = Color3.fromRGB(
-            math.floor(100 + p * 80),
-            math.floor(90 + p * 40),
-            255
-        )
-    end
-end)
 hideBtn.MouseButton1Click:Connect(function()
     main.Visible = not main.Visible
     hideBtn.Text = main.Visible and "GUI" or "SHOW"
@@ -929,15 +797,12 @@ local function mkToggle(txt, parent, state, cb)
     return b
 end
 
+-- Lightweight pass: once shortly after load, once more later for the new map
 task.spawn(function()
     task.wait(1)
     if lightweightOn then makeGameLightweight() end
-    -- re-strip new map assets for a while
-    local untilT = tick() + 45
-    while lightweightOn and tick() < untilT do
-        task.wait(5)
-        makeGameLightweight()
-    end
+    task.wait(20)
+    if lightweightOn then makeGameLightweight() end
 end)
 
 local function showAF()
@@ -950,9 +815,10 @@ local function showAF()
         if v then
             coinsCollected = 0
             visitedCoins = {}
+            lastSafeCF = nil
             restoreMovement()
-            local n = rebuildCoinCache()
-            print("[Farm] AutoFarm ON | coins found:", n)
+            rebuildCoinCache()
+            print("[Farm] AutoFarm ON")
         else
             restoreMovement()
             print("[Farm] AutoFarm OFF - movement restored")
@@ -963,11 +829,8 @@ local function showAF()
     mkToggle("Reset on Full", content, resetOnFull, function(v) resetOnFull = v end).LayoutOrder = 3
     mkToggle("Lightweight (meshes/decals)", content, lightweightOn, function(v) lightweightOn = v if v then makeGameLightweight() end end).LayoutOrder = 4
     mkToggle("Noclip", content, noclipOn, function(v) noclipOn = v applyNoclip(v) end).LayoutOrder = 5
-    mkToggle("No Render", content, noRender, function(v) setNoRenderMode(v) end).LayoutOrder = 6
-    -- Surface only (no mode buttons)
+    mkToggle("No Render (3D off)", content, noRender, function(v) setNoRenderMode(v) end).LayoutOrder = 6
 
-
-    -- الخيار الجديد
     mkToggle("Player Noclip", content, playerNoclip, function(v)
         setPlayerNoclipEnabled(v)
     end).LayoutOrder = 8
@@ -1025,23 +888,13 @@ local function showAF()
     box.Parent = content
     Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
     box.ClearTextOnFocus = false
-    local function commitSpeed()
-        local n = tonumber(box.Text)
-        if n then
-            walkSpeed = math.clamp(n, 1, 100)
-            lbl.Text = "Speed: " .. walkSpeed
-        end
-    end
     box.FocusLost:Connect(function()
-        commitSpeed()
-        box.Text = tostring(walkSpeed)
-    end)
-    box:GetPropertyChangedSignal("Text"):Connect(function()
         local n = tonumber(box.Text)
         if n then
             walkSpeed = math.clamp(n, 1, 100)
             lbl.Text = "Speed: " .. walkSpeed
         end
+        box.Text = tostring(walkSpeed)
     end)
 
     local delayLbl = Instance.new("TextLabel")
@@ -1072,13 +925,6 @@ local function showAF()
             delayLbl.Text = "Coin Delay: " .. coinDelay .. "s"
         end
         delayBox.Text = tostring(coinDelay)
-    end)
-    delayBox:GetPropertyChangedSignal("Text"):Connect(function()
-        local n = tonumber(delayBox.Text)
-        if n then
-            coinDelay = math.clamp(n, 0.05, 5)
-            delayLbl.Text = "Coin Delay: " .. coinDelay .. "s"
-        end
     end)
 
     local cnt = Instance.new("TextLabel")
@@ -1172,42 +1018,6 @@ local function showServers()
     end)
 end
 
-local function showMove()
-    clear()
-    content.CanvasSize = UDim2.new(0, 0, 0, 220)
-    mkToggle("Inf Jump", content, infJump, function(v) infJump = v end).LayoutOrder = 1
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -16, 0, 18)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = "JumpPower: " .. jumpPower
-    lbl.TextColor3 = Color3.fromRGB(170, 160, 240)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 12
-    lbl.LayoutOrder = 2
-    lbl.Parent = content
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -16, 0, 28)
-    box.BackgroundColor3 = Color3.fromRGB(24, 20, 50)
-    box.Text = tostring(jumpPower)
-    box.TextColor3 = Color3.new(1,1,1)
-    box.Font = Enum.Font.GothamBold
-    box.TextSize = 13
-    box.LayoutOrder = 3
-    box.Parent = content
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
-    box.FocusLost:Connect(function(e)
-        if e then
-            local n = tonumber(box.Text)
-            jumpPower = n and math.clamp(n, 10, 300) or jumpPower
-            box.Text = tostring(jumpPower)
-            lbl.Text = "JumpPower: " .. jumpPower
-            if lp.Character and lp.Character:FindFirstChild("Humanoid") then
-                lp.Character.Humanoid.JumpPower = jumpPower
-            end
-        end
-    end)
-end
-
 local tabs = {
     {name = "AutoFarm", fn = showAF},
     {name = "Servers", fn = showServers}
@@ -1228,17 +1038,11 @@ showAF()
 local first = side:FindFirstChildOfClass("TextButton")
 if first then first.BackgroundColor3 = Color3.fromRGB(110, 80, 230) end
 
-UIS.JumpRequest:Connect(function()
-    if infJump and lp.Character and lp.Character:FindFirstChild("Humanoid") then
-        lp.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-end)
-
 lp.CharacterAdded:Connect(function(ch)
     task.wait(0.3)
-    local hum = ch:FindFirstChild("Humanoid")
-    if hum then hum.JumpPower = jumpPower end
     visitedCoins = {}
+    lastSafeCF = nil
+    moving = false
     restoreMovement()
     if noclipOn then applyNoclip(true) end
     if playerNoclip then
@@ -1266,72 +1070,77 @@ if coinRemote then
 end
 
 -- =========================================================
-
+-- MAIN FARM LOOP
+-- =========================================================
 task.spawn(function()
     local lastClear = tick()
     local lastStatus = 0
     while true do
         local loopOk, loopErr = pcall(function()
-        if not autoFarm then
-            restoreMovement()
-            task.wait(0.4)
-        else
+            if not autoFarm then
+                restoreMovement()
+                task.wait(0.4)
+                return
+            end
+
             local ch = lp.Character
             local root = ch and ch:FindFirstChild("HumanoidRootPart")
             local hum = ch and ch:FindFirstChild("Humanoid")
             if not (root and hum and hum.Health > 0) then
                 task.wait(0.3)
-            else
-                if tick() - lastClear > 20 then
-                    visitedCoins = {}
-                    lastClear = tick()
-                end
-                rebuildCoinCache()
-                local allCoins = getCoins()
-                if #allCoins == 0 then
-                    task.wait(0.3)
-                else
-                    local candidates = {}
-                    for _, obj in ipairs(allCoins) do
-                        if coinStillValid(obj) then
-                            local d = (obj.Position - root.Position).Magnitude
-                            if d < searchRange then
-                                table.insert(candidates, {obj = obj, dist = d})
-                            end
-                        end
-                    end
-                    local target = nil
-                    if #candidates > 0 then
-                        target = pickTarget(candidates)
-                    end
-                    if not target then
-                        -- pick any live coin and go (may TP if far)
-                        for _, obj in ipairs(allCoins) do
-                            if coinStillValid(obj) then
-                                target = obj
-                                break
-                            end
-                        end
-                    end
-                    if target then
-                        local ok = goToCoin(root, hum, target, walkSpeed)
-                        -- always mark so we never park on the same part
-                        visitedCoins[target] = true
-                        if ok then
-                            coinsCollected = coinsCollected + 1
-                            lastCollectTick = tick()
-                        end
-                        -- only this wait is the user CD (textbox). keep it short-capable.
-                        local cd = tonumber(coinDelay) or 0.5
-                        if cd < 0.05 then cd = 0.05 end
-                        if cd > 5 then cd = 5 end
-                        task.wait(cd)
-                    else
-                        task.wait(0.15)
+                return
+            end
+
+            if tick() - lastClear > 20 then
+                visitedCoins = {}
+                lastClear = tick()
+            end
+
+            -- FIX: no more full-workspace rebuild here; getCoins() uses the
+            -- event-driven cache.
+            local allCoins = getCoins()
+            if #allCoins == 0 then
+                task.wait(0.3)
+                return
+            end
+
+            local candidates = {}
+            for _, obj in ipairs(allCoins) do
+                if coinStillValid(obj) then
+                    local d = (obj.Position - root.Position).Magnitude
+                    if d < searchRange then
+                        table.insert(candidates, {obj = obj, dist = d})
                     end
                 end
             end
-        end
+
+            local target = nil
+            if #candidates > 0 then
+                target = pickTarget(candidates)
+            end
+            if not target then
+                for _, obj in ipairs(allCoins) do
+                    if coinStillValid(obj) then
+                        target = obj
+                        break
+                    end
+                end
+            end
+
+            if target then
+                local ok = goToCoin(root, hum, target, walkSpeed)
+                visitedCoins[target] = true
+                if ok then
+                    coinsCollected = coinsCollected + 1
+                    lastCollectTick = tick()
+                end
+                local cd = tonumber(coinDelay) or 0.5
+                if cd < 0.05 then cd = 0.05 end
+                if cd > 5 then cd = 5 end
+                task.wait(cd)
+            else
+                task.wait(0.15)
+            end
         end)
 
         if not loopOk then
@@ -1346,7 +1155,6 @@ task.spawn(function()
     end
 end)
 
-
 -- Noclip only when toggle is ON (not forced by AutoFarm)
 RS.Stepped:Connect(function()
     if noclipOn or playerNoclip then
@@ -1354,7 +1162,6 @@ RS.Stepped:Connect(function()
     end
 end)
 
--- Ensure movement works right after execute
 task.defer(function()
     task.wait(0.2)
     restoreMovement()
@@ -1368,15 +1175,11 @@ lp.Idled:Connect(function()
     end
 end)
 
-
 -- =========================================================
 -- (AUTO START + PLAYER-COUNT HOP + DEAD SERVER DETECT)
--- Kick auto-rejoin cannot run after a kick (script dies).
 -- Put this file in your executor AUTOEXEC folder so it runs
--- again when you rejoin. Optional-on-teleport helps for hops only.
+-- again when you rejoin.
 -- =========================================================
-
--- Auto-start Surface farm once the character is ready.
 task.spawn(function()
     local ready = false
 
@@ -1394,10 +1197,8 @@ task.spawn(function()
     end
 
     autoFarm = true
-    farmMode = "Surface"
     walkSpeed = 18
     lightweightOn = true
-    task.spawn(makeGameLightweight)
     coinDelay = 0.5
     coinMode = "Spread"
     lastCollectTick = tick()
@@ -1410,14 +1211,11 @@ task.spawn(function()
     end
 end)
 
--- Every minute: if too many players, hop to a smaller server
+-- If the server is crowded, hop to a smaller one
 task.spawn(function()
     task.wait(15)
     while true do
         task.wait(autoHopEvery)
-        if not autoFarm then
-            -- still hop if crowded even when farm off
-        end
         local count = #P:GetPlayers()
         if count > autoHopPlayers then
             if tick() - lastHopAttempt > 45 then
@@ -1429,7 +1227,7 @@ task.spawn(function()
     end
 end)
 
--- Dead / bugged server: farm on, no coin collect for a long time while coins may exist or map never starts
+-- Dead / bugged server detection
 task.spawn(function()
     task.wait(30)
     while true do
@@ -1438,12 +1236,6 @@ task.spawn(function()
             lastCollectTick = tick()
         else
             local idle = tick() - lastCollectTick
-            local coinN = 0
-            pcall(function()
-                coinN = #getCoins()
-            end)
-            -- stuck forever with no collects
-            -- Only hop if server is crowded. Never hop a quiet 1-3 player server.
             local playersNow = #P:GetPlayers()
             if idle > deadServerSec and playersNow > autoHopPlayers then
                 if tick() - lastHopAttempt > 45 then
@@ -1453,7 +1245,6 @@ task.spawn(function()
                     pcall(hopLowServer)
                 end
             elseif idle > deadServerSec and playersNow <= autoHopPlayers then
-                -- stuck on a small server: just reset visited list, do NOT hop
                 if tick() - lastHopAttempt > 60 then
                     lastHopAttempt = tick()
                     visitedCoins = {}
@@ -1465,4 +1256,3 @@ task.spawn(function()
     end
 end)
 
-print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop every 600s if >10 players | no HTTP")
