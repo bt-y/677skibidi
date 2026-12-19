@@ -160,27 +160,29 @@ end
 
 
 
-
 -- =========================================================
--- HEARTBEAT / PING SYSTEM (every 30s)
+-- HEARTBEAT / PING SYSTEM
 -- =========================================================
-local HEARTBEAT_URL = "http://10.0.2.2:8765/ping"  -- 10.0.2.2 = host from BlueStacks/Android
+local HEARTBEAT_URL = "http://10.0.2.2:8765/ping"
 
 local function sendHeartbeat()
     local username = lp.Name
-    local ok, err = pcall(function()
-        -- simple GET so even basic executors work
-        HS:GetAsync(HEARTBEAT_URL .. "?user=" .. username .. "&status=online&t=" .. tostring(math.floor(tick())))
+    local url = HEARTBEAT_URL .. "?user=" .. username .. "&status=online&t=" .. tostring(math.floor(tick()))
+    
+    local success, result = pcall(function()
+        return HS:GetAsync(url)
     end)
-    if not ok then
-        -- silent fail – we don't want to spam prints every 30s
-        -- print("[Heartbeat] failed:", tostring(err))
+    
+    if success then
+        print("[HEARTBEAT] Sent OK → " .. username)
+    else
+        print("[HEARTBEAT] FAILED → " .. tostring(result))
     end
 end
 
--- Start heartbeat as soon as we are in the hidden place and farm is ready
 task.spawn(function()
-    task.wait(8) -- give everything time to load
+    task.wait(8)
+    print("[HEARTBEAT] System started")
     while true do
         if lp and lp.Parent then
             sendHeartbeat()
