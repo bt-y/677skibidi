@@ -140,7 +140,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 26
+local walkSpeed = 22
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -150,7 +150,7 @@ local resetOnFull = true
 local performanceMode = false
 local coinMode = "Spread"
 local noclipOn = false
-local noRender = true
+local noRender = false
 local coinDelay = 0.5
 local autoHopPlayers = 10
 local autoHopEvery = 600
@@ -347,6 +347,21 @@ local connAdded, connRemoved
 local lastContainerScan = 0
 local lastFallbackScan = 0
 
+-- FIX (flying up): remember where each coin was FIRST seen. When a coin gets
+-- collected (by a bot / another player) it can fly upward before it is removed.
+-- The old code kept chasing the live position, so the player followed the coin
+-- up into the sky. Now we aim at the original spot and drop any coin that moves.
+local coinOrigin = setmetatable({}, {__mode = "k"})
+local coinMovedCount = 0
+local function coinPos(c)
+    local o = coinOrigin[c]
+    if not o then
+        o = c.Position
+        coinOrigin[c] = o
+    end
+    return o
+end
+
 local function isCoinName(n)
     return n == "Coin_Server" or n == "Coin" or n == "Coin_Client"
 end
@@ -362,10 +377,16 @@ local function hookContainer(c)
     coinContainer = c
     coinSet = {}
     for _, ch in ipairs(c:GetChildren()) do
-        if ch:IsA("BasePart") and isCoinName(ch.Name) then coinSet[ch] = true end
+        if ch:IsA("BasePart") and isCoinName(ch.Name) then
+            coinPos(ch)
+            coinSet[ch] = true
+        end
     end
     connAdded = c.ChildAdded:Connect(function(ch)
-        if ch:IsA("BasePart") and isCoinName(ch.Name) then coinSet[ch] = true end
+        if ch:IsA("BasePart") and isCoinName(ch.Name) then
+            coinPos(ch)
+            coinSet[ch] = true
+        end
     end)
     connRemoved = c.ChildRemoved:Connect(function(ch)
         coinSet[ch] = nil
@@ -414,7 +435,14 @@ end
 local function coinStillValid(coin)
     if not coin or not coin.Parent or visitedCoins[coin] then return false end
     if not coin:IsA("BasePart") then return false end
-    return isCoinName(coin.Name)
+    if not isCoinName(coin.Name) then return false end
+    -- coin moved away from its spawn spot = it is being collected -> skip it
+    if (coin.Position - coinPos(coin)).Magnitude > 4 then
+        visitedCoins[coin] = true
+        coinMovedCount = coinMovedCount + 1
+        return false
+    end
+    return true
 end
 
 local function listLiveCoins(root, maxDist)
@@ -494,9 +522,9 @@ end
 -- returns: reached (bool), newTarget (coin or nil)
 local function moveSurfaceInner(root, target, speed)
     if not root or not root.Parent or not target then return false, nil end
-    speed = math.clamp(tonumber(speed) or walkSpeed or 16, 5, 28)
+    speed = math.clamp(tonumber(speed) or walkSpeed or 16, 5, 300) -- was capped at 28
     local hoverOffset = Vector3.new(0, COIN_HOVER, 0)
-    local dest = target.Position + hoverOffset
+    local dest = coinPos(target) + hoverOffset
     local startPos = root.Position
     local dist = (dest - startPos).Magnitude
     if dist < 3.5 then
@@ -514,7 +542,7 @@ local function moveSurfaceInner(root, target, speed)
             local better = findBetterCoin(root, nil, math.huge)
             return false, better
         end
-        dest = target.Position + hoverOffset
+        dest = coinPos(target) + hoverOffset
         local remaining = (dest - root.Position).Magnitude
         local better = findBetterCoin(root, target, remaining)
         if better then
@@ -733,6 +761,135 @@ hideStroke.Parent = hideBtn
 hideBtn.MouseButton1Click:Connect(function()
     main.Visible = not main.Visible
     hideBtn.Text = main.Visible and "GUI" or "SHOW"
+end)
+
+-- =========================================================
+-- BIG COIN BALANCE COUNTER (right side, always visible, draggable)
+-- Reads your shop/inventory balance: first from leaderstats, otherwise from a
+-- number label in PlayerGui whose name/parents mention coin/candy/shop/inventory.
+-- =========================================================
+local balFrame = Instance.new("Frame")
+balFrame.Name = "BalanceCounter"
+balFrame.Size = UDim2.fromOffset(270, 120)
+balFrame.Position = UDim2.new(1, -290, 0.3, 0)
+balFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
+balFrame.BackgroundTransparency = 0.15
+balFrame.Active = true
+balFrame.Draggable = true
+balFrame.ZIndex = 60
+balFrame.Parent = gui
+Instance.new("UICorner", balFrame).CornerRadius = UDim.new(0, 12)
+local balStroke = Instance.new("UIStroke")
+balStroke.Color = Color3.fromRGB(255, 210, 80)
+balStroke.Thickness = 2.5
+balStroke.Parent = balFrame
+
+local balTitle = Instance.new("TextLabel")
+balTitle.Size = UDim2.new(1, 0, 0, 24)
+balTitle.Position = UDim2.new(0, 0, 0, 4)
+balTitle.BackgroundTransparency = 1
+balTitle.Text = "MY COINS"
+balTitle.TextColor3 = Color3.fromRGB(255, 210, 80)
+balTitle.Font = Enum.Font.GothamBold
+balTitle.TextSize = 16
+balTitle.ZIndex = 61
+balTitle.Parent = balFrame
+
+local balNumber = Instance.new("TextLabel")
+balNumber.Size = UDim2.new(1, -16, 0, 62)
+balNumber.Position = UDim2.new(0, 8, 0, 28)
+balNumber.BackgroundTransparency = 1
+balNumber.Text = "?"
+balNumber.TextColor3 = Color3.new(1, 1, 1)
+balNumber.Font = Enum.Font.GothamBlack
+balNumber.TextScaled = true
+balNumber.ZIndex = 61
+balNumber.Parent = balFrame
+local balLimit = Instance.new("UITextSizeConstraint")
+balLimit.MaxTextSize = 56
+balLimit.Parent = balNumber
+
+local gainLbl = Instance.new("TextLabel")
+gainLbl.Size = UDim2.new(1, 0, 0, 22)
+gainLbl.Position = UDim2.new(0, 0, 1, -24)
+gainLbl.BackgroundTransparency = 1
+gainLbl.Text = ""
+gainLbl.TextColor3 = Color3.fromRGB(180, 160, 255)
+gainLbl.Font = Enum.Font.Gotham
+gainLbl.TextSize = 13
+gainLbl.ZIndex = 61
+gainLbl.Parent = balFrame
+
+local function findBalanceSource()
+    -- 1) leaderstats value
+    local ls = lp:FindFirstChild("leaderstats")
+    if ls then
+        for _, v in ipairs(ls:GetChildren()) do
+            local n = v.Name:lower()
+            if v:IsA("ValueBase") and (n:find("coin") or n:find("candy")) then
+                return v
+            end
+        end
+    end
+    -- 2) best-matching number label in PlayerGui
+    local best, bestScore = nil, 1
+    for _, d in ipairs(pg:GetDescendants()) do
+        if (d:IsA("TextLabel") or d:IsA("TextButton")) and not d:IsDescendantOf(gui) then
+            if d.Text:match("^%s*[%d,%.]+%s*[KkMm]?%s*$") then -- pure number, so "12/40" bag counter is ignored
+                local score = 0
+                local n = d.Name:lower()
+                if n:find("coin") or n:find("candy") then score = score + 2 end
+                local p = d.Parent
+                for _ = 1, 3 do
+                    if not p or p == pg then break end
+                    local pn = p.Name:lower()
+                    if pn:find("coin") or pn:find("candy") then score = score + 1 end
+                    if pn:find("shop") or pn:find("inventory") or pn:find("currency") or pn:find("balance") then
+                        score = score + 1
+                    end
+                    p = p.Parent
+                end
+                if score > bestScore then
+                    best, bestScore = d, score
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function withCommas(n)
+    local s = tostring(math.floor(n))
+    local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    return (r:gsub("^,", ""))
+end
+
+task.spawn(function()
+    local src, lastScan, warned = nil, 0, false
+    while balFrame.Parent do
+        if not (src and src.Parent) and tick() - lastScan > 5 then
+            lastScan = tick()
+            src = findBalanceSource()
+            if src then
+                print("[Farm] Balance source:", src:GetFullName())
+            elseif not warned then
+                warned = true
+                print("[Farm] Balance label not found yet - open your shop/inventory once so it loads")
+            end
+        end
+        if src and src.Parent then
+            if src:IsA("ValueBase") then
+                local v = src.Value
+                balNumber.Text = (type(v) == "number") and withCommas(v) or tostring(v)
+            else
+                balNumber.Text = src.Text
+            end
+        else
+            balNumber.Text = "?"
+        end
+        gainLbl.Text = "+" .. coinsCollected .. " collected this session"
+        task.wait(1)
+    end
 end)
 
 local side = Instance.new("Frame")
@@ -1256,3 +1413,8 @@ task.spawn(function()
     end
 end)
 
+print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop every 600s if >10 players | no HTTP")
+wait(10)
+
+
+local noRender = true
