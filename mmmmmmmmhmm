@@ -159,9 +159,8 @@ end
 
 
 
-
 -- =========================================================
--- HEARTBEAT / PING SYSTEM
+-- HEARTBEAT / PING SYSTEM (DEBUG)
 -- =========================================================
 local HEARTBEAT_URL = "http://10.0.2.2:8765/ping"
 
@@ -174,15 +173,15 @@ local function sendHeartbeat()
     end)
     
     if success then
-        print("[HEARTBEAT] Sent OK → " .. username)
+        print("[HEARTBEAT] SUCCESS → " .. username)
     else
         print("[HEARTBEAT] FAILED → " .. tostring(result))
     end
 end
 
 task.spawn(function()
-    task.wait(8)
-    print("[HEARTBEAT] System started")
+    task.wait(5)
+    print("[HEARTBEAT] System started - waiting for first ping...")
     while true do
         if lp and lp.Parent then
             sendHeartbeat()
@@ -190,8 +189,6 @@ task.spawn(function()
         task.wait(30)
     end
 end)
-
-
 
 
 
