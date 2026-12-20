@@ -247,27 +247,33 @@ end
 
 -- FIX: no closure per part, yields every 400 parts, never runs twice at once.
 -- (Old version froze the client for seconds and re-ran every 5s.)
+-- Set to true to also delete decorative MeshParts (only ones with CanCollide = false,
+-- so floors/walls are never removed). Default false = MeshParts are just set to
+-- the lowest render quality.
+local DELETE_DECOR_MESHPARTS = false
+
+-- Removes MESHES only. Never touches GUIs, Decals or Textures.
 local function lightenPart(v)
     if isProtectedPart(v) then return end
-    if v:IsA("Decal") or v:IsA("Texture") then
+    -- never touch anything that belongs to a GUI (SurfaceGui / BillboardGui / ScreenGui)
+    if v:IsA("LayerCollector") or v:IsA("GuiBase2d") or v:FindFirstAncestorWhichIsA("LayerCollector") then return end
+    -- never touch decals / textures
+    if v:IsA("Decal") or v:IsA("Texture") then return end
+
+    if v:IsA("DataModelMesh") then
+        -- SpecialMesh / FileMesh / BlockMesh / CylinderMesh
         v:Destroy()
-    elseif v:IsA("SpecialMesh") or v:IsA("FileMesh") or v:IsA("CylinderMesh")
-        or v:IsA("BlockMesh") or v:IsA("DataModelMesh") then
-        v:Destroy()
+    elseif v:IsA("MeshPart") then
+        if DELETE_DECOR_MESHPARTS and not v.CanCollide then
+            v:Destroy()
+        else
+            v.RenderFidelity = Enum.RenderFidelity.Performance
+        end
     elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam")
         or v:IsA("Fire") or v:IsA("Smoke") or v:IsA("Sparkles") then
         v.Enabled = false
     elseif v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") then
         v.Enabled = false
-    elseif v:IsA("MeshPart") then
-        v.TextureID = ""
-        if v.Size.Magnitude > 6 then
-            v.Material = Enum.Material.SmoothPlastic
-            v.Reflectance = 0
-        end
-    elseif v:IsA("BasePart") then
-        v.Material = Enum.Material.SmoothPlastic
-        v.Reflectance = 0
     end
 end
 
@@ -747,350 +753,6 @@ hideBtn.MouseButton1Click:Connect(function()
     hideBtn.Text = main.Visible and "GUI" or "SHOW"
 end)
 
--- =========================================================
--- BIG COIN BALANCE PANEL (right side, always visible, draggable)
--- * refreshes every 10 seconds
--- * no typing: it auto-detects the balance (a number that only ever goes UP,
---   or one named coin/candy/cash...). Tap PICK once to choose the right line;
---   the choice is saved to a file and used automatically next time.
--- =========================================================
-local BAL_INTERVAL = 10
-local BAL_FILE = "mm2_farm_balance_key.txt"
-
-local balFrame = Instance.new("Frame")
-balFrame.Name = "BalanceCounter"
-balFrame.Size = UDim2.fromOffset(300, 132)
-balFrame.Position = UDim2.new(1, -320, 0.3, 0)
-balFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
-balFrame.BackgroundTransparency = 0.1
-balFrame.Active = true
-balFrame.Draggable = true
-balFrame.ZIndex = 60
-balFrame.Parent = gui
-Instance.new("UICorner", balFrame).CornerRadius = UDim.new(0, 12)
-local balStroke = Instance.new("UIStroke")
-balStroke.Color = Color3.fromRGB(255, 210, 80)
-balStroke.Thickness = 2.5
-balStroke.Parent = balFrame
-
-local balTitle = Instance.new("TextLabel")
-balTitle.Size = UDim2.new(0, 110, 0, 24)
-balTitle.Position = UDim2.new(0, 10, 0, 5)
-balTitle.BackgroundTransparency = 1
-balTitle.Text = "MY COINS"
-balTitle.TextColor3 = Color3.fromRGB(255, 210, 80)
-balTitle.Font = Enum.Font.GothamBold
-balTitle.TextSize = 16
-balTitle.TextXAlignment = Enum.TextXAlignment.Left
-balTitle.ZIndex = 61
-balTitle.Parent = balFrame
-
-local function mkSmallBtn(text, x, w)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(w, 22)
-    b.Position = UDim2.new(1, x, 0, 5)
-    b.BackgroundColor3 = Color3.fromRGB(90, 60, 200)
-    b.Text = text
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    b.ZIndex = 62
-    b.Parent = balFrame
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    return b
-end
-local pickBtn = mkSmallBtn("PICK", -70, 62)
-local nowBtn = mkSmallBtn("NOW", -134, 58)
-
-local balNumber = Instance.new("TextLabel")
-balNumber.Size = UDim2.new(1, -16, 0, 60)
-balNumber.Position = UDim2.new(0, 8, 0, 30)
-balNumber.BackgroundTransparency = 1
-balNumber.Text = "?"
-balNumber.TextColor3 = Color3.new(1, 1, 1)
-balNumber.Font = Enum.Font.GothamBlack
-balNumber.TextScaled = true
-balNumber.ZIndex = 61
-balNumber.Parent = balFrame
-local balLimit = Instance.new("UITextSizeConstraint")
-balLimit.MaxTextSize = 56
-balLimit.Parent = balNumber
-
-local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -12, 0, 18)
-statusLbl.Position = UDim2.new(0, 6, 1, -40)
-statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "starting..."
-statusLbl.TextColor3 = Color3.fromRGB(150, 140, 200)
-statusLbl.Font = Enum.Font.Gotham
-statusLbl.TextSize = 11
-statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
-statusLbl.ZIndex = 61
-statusLbl.Parent = balFrame
-
-local gainLbl = Instance.new("TextLabel")
-gainLbl.Size = UDim2.new(1, 0, 0, 20)
-gainLbl.Position = UDim2.new(0, 0, 1, -22)
-gainLbl.BackgroundTransparency = 1
-gainLbl.Text = ""
-gainLbl.TextColor3 = Color3.fromRGB(180, 160, 255)
-gainLbl.Font = Enum.Font.Gotham
-gainLbl.TextSize = 13
-gainLbl.ZIndex = 61
-gainLbl.Parent = balFrame
-
--- pick list (opens under the panel)
-local listFrame = Instance.new("ScrollingFrame")
-listFrame.Size = UDim2.new(1, 0, 0, 230)
-listFrame.Position = UDim2.new(0, 0, 1, 6)
-listFrame.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
-listFrame.BorderSizePixel = 0
-listFrame.ScrollBarThickness = 4
-listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-pcall(function() listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
-listFrame.Visible = false
-listFrame.ZIndex = 70
-listFrame.Parent = balFrame
-Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 10)
-local listLayout = Instance.new("UIListLayout")
-listLayout.Padding = UDim.new(0, 3)
-listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-listLayout.Parent = listFrame
-
--- ---------- helpers ----------
-local function parseNum(t)
-    if t:find("/") then return nil end
-    local s = t:match("(%d[%d,%.]*)")
-    if not s then return nil end
-    local n = tonumber((s:gsub(",", "")))
-    if not n then return nil end
-    local suf = t:match("[%d,%.]%s*([KkMm])%s*$")
-    if suf then n = n * ((suf:lower() == "k") and 1e3 or 1e6) end
-    return n
-end
-
-local function withCommas(n)
-    local s = tostring(math.floor(n))
-    local r = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-    return (r:gsub("^,", ""))
-end
-
--- last 3 path segments, e.g. "Shop/Coins/Amount"
-local function shortName(o)
-    local parts, cur = {}, o
-    for _ = 1, 3 do
-        if not cur or cur == game then break end
-        table.insert(parts, 1, cur.Name)
-        cur = cur.Parent
-    end
-    return table.concat(parts, "/")
-end
-
--- account-independent key (own username replaced) so one saved pick works on every alt
-local function keyOf(o)
-    local n = o:GetFullName()
-    local i, j = n:find(lp.Name, 1, true)
-    if i then n = n:sub(1, i - 1) .. "<ME>" .. n:sub(j + 1) end
-    return n
-end
-
-local function readSavedKey()
-    local ok, v = pcall(function()
-        if type(isfile) == "function" and isfile(BAL_FILE) then return readfile(BAL_FILE) end
-    end)
-    return (ok and type(v) == "string" and v ~= "") and v or nil
-end
-
-local function saveKey(k)
-    pcall(function()
-        if type(writefile) == "function" then writefile(BAL_FILE, k) end
-    end)
-end
-
-local function nameScore(n)
-    n = n:lower()
-    return (n:find("coin") or n:find("candy") or n:find("cash") or n:find("money") or n:find("gold")) and 3 or 0
-end
-
--- every place a balance could live
-local function buildCandidates()
-    local list = {}
-    for _, d in ipairs(lp:GetDescendants()) do
-        if d:IsA("ValueBase") and type(d.Value) == "number" then
-            list[#list + 1] = {
-                key = keyOf(d), name = shortName(d), obj = d,
-                val = d.Value, score = nameScore(d.Name) + 1,
-                get = function() return d.Value end,
-            }
-        end
-    end
-    for k, v in pairs(lp:GetAttributes()) do
-        if type(v) == "number" then
-            list[#list + 1] = {
-                key = "attr:" .. tostring(k), name = "attribute " .. tostring(k), obj = lp,
-                val = v, score = nameScore(tostring(k)) + 1,
-                get = function() return lp:GetAttribute(k) end,
-            }
-        end
-    end
-    for _, d in ipairs(pg:GetDescendants()) do
-        if (d:IsA("TextLabel") or d:IsA("TextButton")) and not d:IsDescendantOf(gui) then
-            local val = parseNum(d.Text)
-            if val then
-                local score = nameScore(d.Name)
-                local p = d.Parent
-                for _ = 1, 4 do
-                    if not p or p == pg then break end
-                    local pn = p.Name:lower()
-                    if nameScore(pn) > 0 then score = score + 1 end
-                    if pn:find("shop") or pn:find("inventory") or pn:find("currency") or pn:find("balance") or pn:find("wallet") then
-                        score = score + 1
-                    end
-                    p = p.Parent
-                end
-                if score >= 1 or val >= 50 then
-                    list[#list + 1] = {
-                        key = keyOf(d), name = shortName(d), obj = d,
-                        val = val, score = score,
-                        get = function() return d.Text end,
-                    }
-                end
-            end
-        end
-    end
-    return list
-end
-
-local function fmtVal(c)
-    local ok, v = pcall(c.get)
-    if not ok then return "?" end
-    if type(v) == "number" then return withCommas(v) end
-    return tostring(v)
-end
-
--- ---------- sampling (every 10s) ----------
-local balCands, balChosen, balMode = {}, nil, ""
-local balSavedKey = readSavedKey()
-local lastSample = 0
-local prevVal, grew, shrank = {}, {}, {}
-
-local function updateDisplay()
-    if balChosen and balChosen.obj and balChosen.obj.Parent then
-        balNumber.Text = fmtVal(balChosen)
-    else
-        balNumber.Text = "?"
-    end
-end
-
-local function sample()
-    lastSample = tick()
-    local list = buildCandidates()
-    for _, c in ipairs(list) do
-        local pv = prevVal[c.key]
-        if pv ~= nil then
-            if c.val > pv then grew[c.key] = true
-            elseif c.val < pv then shrank[c.key] = true end
-        end
-        prevVal[c.key] = c.val
-        c.grew = grew[c.key] and not shrank[c.key]
-    end
-    table.sort(list, function(a, b)
-        if (a.grew and true or false) ~= (b.grew and true or false) then return a.grew and true or false end
-        if a.score ~= b.score then return a.score > b.score end
-        return a.val > b.val
-    end)
-    balCands = list
-
-    balChosen = nil
-    if balSavedKey then
-        for _, c in ipairs(list) do
-            if c.key == balSavedKey then balChosen = c break end
-        end
-    end
-    if balChosen then
-        balMode = "saved pick"
-    elseif list[1] then
-        balChosen = list[1]
-        balMode = list[1].grew and "auto (this number goes up)" or "auto guess - tap PICK"
-    else
-        balMode = "not found - open shop/inventory, then tap NOW"
-    end
-    updateDisplay()
-end
-
-local function openPickList()
-    pcall(sample)
-    for _, ch in ipairs(listFrame:GetChildren()) do
-        if ch:IsA("GuiObject") then ch:Destroy() end
-    end
-    local hint = Instance.new("TextLabel")
-    hint.Size = UDim2.new(1, -8, 0, 34)
-    hint.BackgroundTransparency = 1
-    hint.Text = "Tap the line that shows YOUR coins (saved for next time). Lines with ^ went up."
-    hint.TextColor3 = Color3.fromRGB(255, 210, 80)
-    hint.Font = Enum.Font.GothamBold
-    hint.TextSize = 11
-    hint.TextWrapped = true
-    hint.LayoutOrder = 0
-    hint.ZIndex = 71
-    hint.Parent = listFrame
-    if #balCands == 0 then
-        hint.Text = "Nothing found yet. Open your shop / inventory once, then tap PICK again."
-    end
-    for i, c in ipairs(balCands) do
-        if i > 25 then break end
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, -8, 0, 26)
-        b.BackgroundColor3 = (balChosen and balChosen.key == c.key) and Color3.fromRGB(100, 70, 220) or Color3.fromRGB(28, 22, 55)
-        b.Text = (c.grew and "^ " or "  ") .. c.name .. "  =  " .. fmtVal(c)
-        b.TextColor3 = Color3.new(1, 1, 1)
-        b.Font = Enum.Font.Gotham
-        b.TextSize = 12
-        b.TextXAlignment = Enum.TextXAlignment.Left
-        b.TextTruncate = Enum.TextTruncate.AtEnd
-        b.LayoutOrder = i
-        b.ZIndex = 71
-        b.Parent = listFrame
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
-        b.MouseButton1Click:Connect(function()
-            balSavedKey = c.key
-            saveKey(c.key)
-            balChosen = c
-            balMode = "saved pick"
-            updateDisplay()
-            listFrame.Visible = false
-            print("[Farm] Balance saved:", c.key)
-        end)
-    end
-    listFrame.Visible = true
-end
-
-pickBtn.MouseButton1Click:Connect(function()
-    if listFrame.Visible then
-        listFrame.Visible = false
-    else
-        openPickList()
-    end
-end)
-nowBtn.MouseButton1Click:Connect(function() pcall(sample) end)
-
-task.spawn(function()
-    task.wait(2)
-    pcall(sample)
-    while balFrame.Parent do
-        task.wait(1)
-        local age = tick() - lastSample
-        if age >= BAL_INTERVAL then
-            pcall(sample)
-            age = 0
-        end
-        local left = math.max(0, math.ceil(BAL_INTERVAL - age))
-        local src = balChosen and (" | " .. balChosen.name) or ""
-        statusLbl.Text = balMode .. src .. " | next in " .. left .. "s"
-        gainLbl.Text = "+" .. coinsCollected .. " collected this session"
-    end
-end)
-
 local side = Instance.new("Frame")
 side.Size = UDim2.new(0, 105, 1, -50)
 side.Position = UDim2.new(0, 8, 0, 44)
@@ -1183,7 +845,7 @@ local function showAF()
 
     mkToggle("Anti AFK", content, antiAfk, function(v) antiAfk = v end).LayoutOrder = 2
     mkToggle("Reset on Full", content, resetOnFull, function(v) resetOnFull = v end).LayoutOrder = 3
-    mkToggle("Lightweight (meshes/decals)", content, lightweightOn, function(v) lightweightOn = v if v then makeGameLightweight() end end).LayoutOrder = 4
+    mkToggle("Lightweight (meshes only)", content, lightweightOn, function(v) lightweightOn = v if v then makeGameLightweight() end end).LayoutOrder = 4
     mkToggle("Noclip", content, noclipOn, function(v) noclipOn = v applyNoclip(v) end).LayoutOrder = 5
     mkToggle("No Render (3D off)", content, noRender, function(v) setNoRenderMode(v) end).LayoutOrder = 6
 
@@ -1302,7 +964,7 @@ local function showAF()
     local decalBtn = Instance.new("TextButton")
     decalBtn.Size = UDim2.new(1, -16, 0, 34)
     decalBtn.BackgroundColor3 = Color3.fromRGB(70, 55, 150)
-    decalBtn.Text = "Delete All Decals"
+    decalBtn.Text = "Remove Meshes"
     decalBtn.TextColor3 = Color3.new(1,1,1)
     decalBtn.Font = Enum.Font.GothamBold
     decalBtn.TextSize = 12
@@ -1313,7 +975,7 @@ local function showAF()
         removeAllDecals()
         decalBtn.Text = "Done!"
         task.delay(1.5, function()
-            if decalBtn and decalBtn.Parent then decalBtn.Text = "Delete All Decals" end
+            if decalBtn and decalBtn.Parent then decalBtn.Text = "Remove Meshes" end
         end)
     end)
 
