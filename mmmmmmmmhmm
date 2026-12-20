@@ -1,5 +1,5 @@
 print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Place-gate | Surface | speed 18 | no HTTP | lightweight ON")
+print("[mm2 coins farm] Place-gate | Surface | speed 18 | low-server hop")
 
 -- =========================================================
 -- (SERVICES)
@@ -8,6 +8,7 @@ local P = game:GetService("Players")
 local RS = game:GetService("RunService")
 local VU = game:GetService("VirtualUser")
 local RPS = game:GetService("ReplicatedStorage")
+local HS = game:GetService("HttpService")
 local LG = game:GetService("Lighting")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -94,12 +95,69 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- (SERVER HOP - local only, no HTTP)
+-- (SERVER HOP - finds a LOW-player server through Roblox's public server list)
+-- Fewer players = fewer people/bots taking the coins before you.
 -- =========================================================
+local SERVER_MIN = 2   -- never pick an empty/1-player server (rounds need players)
+local SERVER_MAX = 5   -- never pick a server with more players than this
+
+local function httpGetBody(url)
+    local req = request or (syn and syn.request) or (http and http.request) or http_request
+    if req then
+        local ok, res = pcall(function() return req({Url = url, Method = "GET"}) end)
+        if ok and res then
+            if res.StatusCode == 429 then return nil, "rate limited (429)" end
+            if res.Body then return res.Body end
+        end
+    end
+    local ok2, body = pcall(function() return game:HttpGet(url) end)
+    if ok2 and body then return body end
+    return nil, "no http"
+end
+
+local function findLowServer()
+    local myJob = tostring(game.JobId)
+    local best, bestCount = nil, nil
+    local cursor = ""
+    for _ = 1, 4 do
+        local url = "https://games.roblox.com/v1/games/" .. tostring(CURRENT_PLACE)
+            .. "/servers/Public?sortOrder=Asc&limit=100"
+        if cursor ~= "" then url = url .. "&cursor=" .. cursor end
+        local body, err = httpGetBody(url)
+        if not body then
+            print("[Server] list failed:", tostring(err))
+            break
+        end
+        local ok, data = pcall(function() return HS:JSONDecode(body) end)
+        if not ok or not data or not data.data then break end
+        for _, sv in ipairs(data.data) do
+            local playing = tonumber(sv.playing) or 0
+            local maxP = tonumber(sv.maxPlayers) or 12
+            if sv.id and tostring(sv.id) ~= myJob and playing >= SERVER_MIN
+                and playing <= SERVER_MAX and playing < maxP then
+                if not bestCount or playing < bestCount then
+                    best, bestCount = sv.id, playing
+                end
+            end
+        end
+        if best then break end
+        cursor = data.nextPageCursor or ""
+        if cursor == "" then break end
+        task.wait(0.3)
+    end
+    return best, bestCount
+end
+
 local function hopLowServer()
-    print("[Server] Hopping to another server (Teleport only, no HTTP list)")
+    print("[Server] Looking for a server with " .. SERVER_MIN .. "-" .. SERVER_MAX .. " players...")
+    local jobId, count = findLowServer()
+    if not jobId then
+        print("[Server] No suitable server found right now - staying")
+        return
+    end
+    print("[Server] Hopping to a server with", count, "players")
     local ok, err = pcall(function()
-        TeleportService:Teleport(CURRENT_PLACE, lp)
+        TeleportService:TeleportToPlaceInstance(CURRENT_PLACE, jobId, lp)
     end)
     if not ok then
         print("[Server] Hop FAILED:", tostring(err))
@@ -124,7 +182,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 26
+local walkSpeed = 22
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -132,12 +190,12 @@ local lastCollectTick = tick()
 local antiAfk = true
 local resetOnFull = true
 local performanceMode = false
-local coinMode = "Spread"
+local coinMode = "Closest"
 local noclipOn = false
 local noRender = true
 local coinDelay = 0.5
-local autoHopPlayers = 10
-local autoHopEvery = 600
+local autoHopPlayers = 8
+local autoHopEvery = 60
 local deadServerSec = 90
 local lastHopAttempt = 0
 local moveToken = 0
@@ -236,7 +294,7 @@ task.spawn(function()
     end
 end)
 
-local lightweightOn = true
+local lightweightOn = false
 
 local function isProtectedPart(v)
     if not v then return true end
@@ -1218,14 +1276,14 @@ task.spawn(function()
 
     autoFarm = true
     walkSpeed = 18
-    lightweightOn = true
+    lightweightOn = false
     coinDelay = 0.5
-    coinMode = "Spread"
+    coinMode = "Closest"
     lastCollectTick = tick()
 
     if ready then
         rebuildCoinCache()
-        print("[mm2 coins farm] AutoFarm started: Surface | Speed 18 | CD 0.5 | Spread")
+        print("[mm2 coins farm] AutoFarm started: Surface | Speed 18 | CD 0.5 | Closest")
     else
         warn("[mm2 coins farm] AutoFarm enabled, but character was not ready yet; it will start when your character loads.")
     end
@@ -1264,16 +1322,23 @@ task.spawn(function()
                     visitedCoins = {}
                     pcall(hopLowServer)
                 end
+            elseif idle > deadServerSec * 2 and playersNow <= autoHopPlayers then
+                -- stuck 3+ minutes with no coins even in a quiet server: try another one
+                if tick() - lastHopAttempt > 120 then
+                    lastHopAttempt = tick()
+                    visitedCoins = {}
+                    print("[DeadServer] Idle", math.floor(idle), "s - trying another low server")
+                    pcall(hopLowServer)
+                end
             elseif idle > deadServerSec and playersNow <= autoHopPlayers then
                 if tick() - lastHopAttempt > 60 then
                     lastHopAttempt = tick()
                     visitedCoins = {}
                     rebuildCoinCache()
-                    print("[DeadServer] Idle", math.floor(idle), "s but only", playersNow, "players - NOT hopping")
                 end
             end
         end
     end
 end)
 
-print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop every 600s if >10 players | no HTTP")
+print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop to a 2-5 player server every 60s if >8 players")
