@@ -191,7 +191,7 @@ local antiAfk = true
 local resetOnFull = true
 local performanceMode = false
 local coinMode = "Closest"
-local noclipOn = false
+local noclipOn = true
 local noRender = true
 local coinDelay = 0.5
 local autoHopPlayers = 7
@@ -199,7 +199,7 @@ local autoHopEvery = 60
 local deadServerSec = 90
 local lastHopAttempt = 0
 local moveToken = 0
-local playerNoclip = false
+local playerNoclip = true
 local realCoins = 0
 local realMax = 40
 
