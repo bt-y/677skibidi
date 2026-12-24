@@ -30,8 +30,8 @@ end
 -- =========================================================
 -- (PLACE GATE) - no GUI until we are in the hidden place
 -- =========================================================
-local MAIN_PLACE_ID = 142823291
-local HIDDEN_ID = 80469437126309
+local MAIN_PLACE_ID = 80469437126309
+local HIDDEN_ID = 142823291
 local PLACE_ID = game.PlaceId
 
 -- ONE-TIME: no teleport / no place force
