@@ -182,7 +182,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 27
+local walkSpeed = 29
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -190,7 +190,7 @@ local lastCollectTick = tick()
 local antiAfk = true
 local resetOnFull = true
 local performanceMode = false
-local coinMode = "Closest"
+local coinMode = "spread"
 local noclipOn = true
 local noRender = true
 local coinDelay = 0.5
