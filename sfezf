@@ -1,89 +1,164 @@
--- Short Xmas Box Opener (tries common remotes)
+-- MM2 Christmas Box Auto Unbox (based on your working Halloween script)
+-- OpenCrate:InvokeServer("Christmas2026Box", "MysteryBox", "SnowTokens")
 
 local Players = game:GetService("Players")
-local RS = game:GetService("ReplicatedStorage")
-local UIS = game:GetService("UserInputService")
+local RPS = game:GetService("ReplicatedStorage")
+local lp = Players.LocalPlayer
+local pg = lp:WaitForChild("PlayerGui")
 
-local player = Players.LocalPlayer
-local gui = Instance.new("ScreenGui", player.PlayerGui)
-gui.Name = "XmasOpener"
-gui.ResetOnSpawn = false
-
-local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.new(0, 140, 0, 65)
-frame.Position = UDim2.new(0, 15, 0.5, -30)
-frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
-frame.Active = true
-frame.Draggable = true
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
-local status = Instance.new("TextLabel", frame)
-status.Size = UDim2.new(1, 0, 0, 22)
-status.BackgroundTransparency = 1
-status.Text = "OFF"
-status.TextColor3 = Color3.fromRGB(180, 180, 180)
-status.Font = Enum.Font.GothamBold
-status.TextSize = 13
-
-local btn = Instance.new("TextButton", frame)
-btn.Size = UDim2.new(1, -12, 0, 26)
-btn.Position = UDim2.new(0, 6, 1, -32)
-btn.BackgroundColor3 = Color3.fromRGB(40, 120, 60)
-btn.Text = "START"
-btn.TextColor3 = Color3.new(1, 1, 1)
-btn.Font = Enum.Font.GothamBold
-btn.TextSize = 12
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
+local DELAY = 0.3
 local running = false
-local loop
+local opened = 0
+local lastResult = "ready"
 
-local function openBox()
-    pcall(function()
-        -- Try the most common names
-        local remotes = {
-            RS:FindFirstChild("Remotes") and RS.Remotes:FindFirstChild("OpenBox"),
-            RS:FindFirstChild("Remotes") and RS.Remotes:FindFirstChild("MysteryBox"),
-            RS:FindFirstChild("Remotes") and RS.Remotes:FindFirstChild("BuyItem"),
-            RS:FindFirstChild("RemoteEvents") and RS.RemoteEvents:FindFirstChild("OpenCrate"),
-            RS:FindFirstChild("OpenMysteryBox"),
-        }
-        
-        for _, r in pairs(remotes) do
-            if r and r:IsA("RemoteEvent") then
-                r:FireServer("Christmas2026Box")
-                r:FireServer("Christmas Box '26")
-                r:FireServer("ChristmasBox26")
-                return
-            end
-        end
+local function getOpenCrate()
+    local ok, remote = pcall(function()
+        return RPS.Remotes.Shop.OpenCrate
     end)
+    if ok then return remote end
+    return nil
 end
 
-btn.MouseButton1Click:Connect(function()
-    running = not running
-    if running then
-        status.Text = "ON"
-        status.TextColor3 = Color3.fromRGB(100, 255, 140)
-        btn.Text = "STOP"
-        btn.BackgroundColor3 = Color3.fromRGB(160, 50, 50)
-        loop = task.spawn(function()
-            while running do
-                openBox()
-                task.wait(0.3)
+local function openBox()
+    local remote = getOpenCrate()
+    if not remote then
+        lastResult = "no remote"
+        return false
+    end
+    local ok, result = pcall(function()
+        return remote:InvokeServer("Christmas2026Box", "MysteryBox", "SnowTokens")
+    end)
+    if not ok then
+        lastResult = "error: " .. tostring(result)
+        return false
+    end
+    if result == nil then
+        lastResult = "nil (no tokens / blocked)"
+        return false
+    end
+    lastResult = typeof(result) == "table" and "ok (table)" or ("ok " .. tostring(result))
+    return true
+end
+
+local function autoClaim()
+    for _, g in ipairs(pg:GetDescendants()) do
+        if g:IsA("TextButton") then
+            local t = string.lower(g.Text or "")
+            if (t == "claim" or t == "ok" or t == "continue") and g.Visible then
+                pcall(function()
+                    if getconnections then
+                        for _, c in ipairs(getconnections(g.MouseButton1Click) or {}) do
+                            pcall(function() c:Fire() end)
+                        end
+                        for _, c in ipairs(getconnections(g.Activated) or {}) do
+                            pcall(function() c:Fire() end)
+                        end
+                    end
+                    firesignal(g.MouseButton1Click)
+                end)
             end
-        end)
-    else
-        status.Text = "OFF"
-        status.TextColor3 = Color3.fromRGB(180, 180, 180)
-        btn.Text = "START"
-        btn.BackgroundColor3 = Color3.fromRGB(40, 120, 60)
-        if loop then task.cancel(loop) end
+        end
+    end
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MM2ChristmasUnbox"
+gui.ResetOnSpawn = false
+gui.Parent = pg
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(270, 150)
+main.Position = UDim2.new(0.5, -135, 0.18, 0)
+main.BackgroundColor3 = Color3.fromRGB(15, 25, 40)
+main.Active = true
+main.Draggable = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -10, 0, 22)
+title.Position = UDim2.new(0, 6, 0, 4)
+title.BackgroundTransparency = 1
+title.Text = "Christmas Box Unbox"
+title.TextColor3 = Color3.fromRGB(100, 200, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -12, 0, 40)
+status.Position = UDim2.new(0, 6, 0, 28)
+status.BackgroundTransparency = 1
+status.Text = "Press START"
+status.TextColor3 = Color3.fromRGB(200, 220, 255)
+status.Font = Enum.Font.Gotham
+status.TextSize = 12
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.TextYAlignment = Enum.TextYAlignment.Top
+status.Parent = main
+
+local delayBox = Instance.new("TextBox")
+delayBox.Size = UDim2.new(0.35, 0, 0, 26)
+delayBox.Position = UDim2.new(0, 8, 0, 72)
+delayBox.BackgroundColor3 = Color3.fromRGB(20, 30, 50)
+delayBox.Text = "0.3"
+delayBox.TextColor3 = Color3.new(1, 1, 1)
+delayBox.Font = Enum.Font.GothamBold
+delayBox.TextSize = 13
+delayBox.Parent = main
+Instance.new("UICorner", delayBox).CornerRadius = UDim.new(0, 5)
+delayBox.FocusLost:Connect(function()
+    local n = tonumber(delayBox.Text)
+    if n and n >= 0.2 then DELAY = n else delayBox.Text = tostring(DELAY) end
+end)
+
+local startBtn = Instance.new("TextButton")
+startBtn.Size = UDim2.new(0.55, -12, 0, 28)
+startBtn.Position = UDim2.new(0.4, 0, 0, 71)
+startBtn.BackgroundColor3 = Color3.fromRGB(40, 120, 50)
+startBtn.Text = "START"
+startBtn.TextColor3 = Color3.new(1, 1, 1)
+startBtn.Font = Enum.Font.GothamBold
+startBtn.TextSize = 13
+startBtn.Parent = main
+Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 6)
+
+startBtn.MouseButton1Click:Connect(function()
+    running = not running
+    startBtn.Text = running and "STOP" or "START"
+    startBtn.BackgroundColor3 = running and Color3.fromRGB(160, 40, 40) or Color3.fromRGB(40, 120, 50)
+end)
+
+local onceBtn = Instance.new("TextButton")
+onceBtn.Size = UDim2.new(1, -16, 0, 26)
+onceBtn.Position = UDim2.new(0, 8, 1, -34)
+onceBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 140)
+onceBtn.Text = "Open 1 box now"
+onceBtn.TextColor3 = Color3.new(1, 1, 1)
+onceBtn.Font = Enum.Font.GothamBold
+onceBtn.TextSize = 12
+onceBtn.Parent = main
+Instance.new("UICorner", onceBtn).CornerRadius = UDim.new(0, 6)
+onceBtn.MouseButton1Click:Connect(function()
+    if openBox() then opened = opened + 1 end
+    task.wait(0.25)
+    autoClaim()
+    status.Text = "Opened: " .. opened .. "\n" .. lastResult
+end)
+
+task.spawn(function()
+    while true do
+        if running then
+            if openBox() then opened = opened + 1 end
+            task.wait(0.2)
+            autoClaim()
+            status.Text = "Running | " .. opened .. "\n" .. lastResult
+            task.wait(DELAY)
+        else
+            task.wait(0.3)
+        end
     end
 end)
 
-UIS.InputBegan:Connect(function(i, g)
-    if not g and i.KeyCode == Enum.KeyCode.RightShift then
-        gui.Enabled = not gui.Enabled
-    end
-end)
+print("[Christmas Unbox] loaded")
