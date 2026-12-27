@@ -1,38 +1,38 @@
--- Short Xmas Box Auto-Opener (MM2)
+-- Short Xmas Box Opener (tries common remotes)
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
-local gui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
+local gui = Instance.new("ScreenGui", player.PlayerGui)
 gui.Name = "XmasOpener"
 gui.ResetOnSpawn = false
 
 local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.new(0, 150, 0, 70)
-frame.Position = UDim2.new(0, 15, 0.5, -35)
+frame.Size = UDim2.new(0, 140, 0, 65)
+frame.Position = UDim2.new(0, 15, 0.5, -30)
 frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
 frame.Active = true
 frame.Draggable = true
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
 
 local status = Instance.new("TextLabel", frame)
-status.Size = UDim2.new(1, 0, 0, 25)
+status.Size = UDim2.new(1, 0, 0, 22)
 status.BackgroundTransparency = 1
 status.Text = "OFF"
 status.TextColor3 = Color3.fromRGB(180, 180, 180)
 status.Font = Enum.Font.GothamBold
-status.TextSize = 14
+status.TextSize = 13
 
 local btn = Instance.new("TextButton", frame)
-btn.Size = UDim2.new(1, -16, 0, 28)
-btn.Position = UDim2.new(0, 8, 1, -36)
+btn.Size = UDim2.new(1, -12, 0, 26)
+btn.Position = UDim2.new(0, 6, 1, -32)
 btn.BackgroundColor3 = Color3.fromRGB(40, 120, 60)
 btn.Text = "START"
 btn.TextColor3 = Color3.new(1, 1, 1)
 btn.Font = Enum.Font.GothamBold
-btn.TextSize = 13
+btn.TextSize = 12
 Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
 local running = false
@@ -40,9 +40,23 @@ local loop
 
 local function openBox()
     pcall(function()
-        -- REPLACE THIS with the real remote
-        -- Example: RS.Remotes.Shop.OpenBox:FireServer("Christmas2026Box")
-        print("open")
+        -- Try the most common names
+        local remotes = {
+            RS:FindFirstChild("Remotes") and RS.Remotes:FindFirstChild("OpenBox"),
+            RS:FindFirstChild("Remotes") and RS.Remotes:FindFirstChild("MysteryBox"),
+            RS:FindFirstChild("Remotes") and RS.Remotes:FindFirstChild("BuyItem"),
+            RS:FindFirstChild("RemoteEvents") and RS.RemoteEvents:FindFirstChild("OpenCrate"),
+            RS:FindFirstChild("OpenMysteryBox"),
+        }
+        
+        for _, r in pairs(remotes) do
+            if r and r:IsA("RemoteEvent") then
+                r:FireServer("Christmas2026Box")
+                r:FireServer("Christmas Box '26")
+                r:FireServer("ChristmasBox26")
+                return
+            end
+        end
     end)
 end
 
