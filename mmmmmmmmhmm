@@ -182,7 +182,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 31
+local walkSpeed = 33
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
