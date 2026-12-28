@@ -1,5 +1,5 @@
 print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Place-gate | Surface | speed 33 | low-server hop")
+print("[mm2 coins farm] Place-gate | Surface | speed 18 | low-server hop")
 
 -- =========================================================
 -- (SERVICES)
@@ -24,72 +24,54 @@ if not pg then
 end
 
 -- =========================================================
--- (PLACE GATE) - script only runs in the main place
+-- (PLACE GATE) - no GUI until we are in the hidden place
 -- =========================================================
 local MAIN_PLACE_ID = 142823291
 local HIDDEN_ID = 80469437126309
 local PLACE_ID = game.PlaceId
 
--- =========================================================
--- (USER REDIRECT) - these usernames go to Assassin instead
--- =========================================================
-local ASSASSIN_ID = 335132309
-local REDIRECT_USERS = {
-    ["dareal_miguler"] = true,
-    ["reportingmm2cheaters"] = true,
-    ["ququiz1"] = true,
-}
-
-if REDIRECT_USERS[string.lower(lp.Name)] and PLACE_ID ~= ASSASSIN_ID then
-    print("[mm2 coins farm] Redirecting " .. lp.Name .. " to Assassin...")
-    local ok, err = pcall(function()
-        TeleportService:Teleport(ASSASSIN_ID, lp)
-    end)
-    if not ok then
-        print("[mm2 coins farm] Teleport FAILED:", tostring(err))
-    end
-    do return end
-end
-
-local function teleportToMain()
-    print("[mm2 coins farm] Hidden place detected. Teleporting to main MM2...")
+local function teleportToHidden()
+    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI, no HTTP)...")
     pcall(function()
-        ReplicatedFirst:RemoveDefaultLoadingScreen()
+        if ReplicatedFirst then
+            ReplicatedFirst:RemoveDefaultLoadingScreen()
+        end
     end)
     local tpOk, tpErr = pcall(function()
-        TeleportService:Teleport(MAIN_PLACE_ID, lp)
+        TeleportService:Teleport(HIDDEN_ID, lp)
     end)
     if tpOk then
-        print("[mm2 coins farm] Teleport(MAIN_PLACE_ID) requested OK")
+        print("[mm2 coins farm] Teleport(HIDDEN_ID) requested OK")
         return true
     end
     print("[mm2 coins farm] Teleport FAILED:", tostring(tpErr))
     return false
 end
 
-if PLACE_ID == HIDDEN_ID then
-    if not teleportToMain() then
-        print("[mm2 coins farm] Could not teleport to main place. Rejoin and try again.")
-    end
-    do return end
-end
-
-if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= ASSASSIN_ID then
-    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main or Assassin.")
+if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= HIDDEN_ID then
+    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main/hidden.")
     print("[mm2 coins farm] Script stopped.")
     do return end
 end
 
--- MM2 main place or Assassin below this line
-print("[mm2 coins farm] Place confirmed. Loading farm + GUI...")
+if PLACE_ID == MAIN_PLACE_ID then
+    if not teleportToHidden() then
+        print("[mm2 coins farm] Could not teleport to hidden place. Rejoin and try again.")
+    end
+    do return end
+end
+
+-- Hidden place only below this line
+print("[mm2 coins farm] Hidden place confirmed. Loading farm + GUI...")
 pcall(function()
     game:GetService("StarterGui"):SetCore("SendNotification", {
         Title = "MM2 Farm",
-        Text = "Farm loading",
+        Text = "Hidden place - farm loading",
         Duration = 5
     })
 end)
 
+local isHidden = true
 local CURRENT_PLACE = game.PlaceId
 
 -- =========================================================
@@ -200,7 +182,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 22
+local walkSpeed = 36
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -208,7 +190,7 @@ local lastCollectTick = tick()
 local antiAfk = true
 local resetOnFull = true
 local performanceMode = false
-local coinMode = "Spread"
+local coinMode = "spread"
 local noclipOn = true
 local noRender = true
 local coinDelay = 0.5
@@ -721,25 +703,6 @@ RS.Heartbeat:Connect(function()
     end
 end)
 
--- In Assassin, list coin-like objects in F9 so the coin names can be checked
-if PLACE_ID == ASSASSIN_ID then
-    task.spawn(function()
-        task.wait(20)
-        local seen = {}
-        for _, v in ipairs(workspace:GetDescendants()) do
-            if string.find(string.lower(v.Name), "coin") then
-                local info = v.ClassName .. " " .. v:GetFullName()
-                local key = v.ClassName .. v.Name
-                if not seen[key] then
-                    seen[key] = true
-                    print("[CoinCheck]", info)
-                end
-            end
-        end
-        if not next(seen) then print("[CoinCheck] Nothing named 'coin' found") end
-    end)
-end
-
 -- (GUI)
 -- =========================================================
 local gui = Instance.new("ScreenGui")
@@ -801,9 +764,14 @@ placeTag.Position = UDim2.new(1, -110, 0, 10)
 placeTag.BackgroundTransparency = 1
 placeTag.Font = Enum.Font.GothamBold
 placeTag.TextSize = 12
-placeTag.Text = (PLACE_ID == ASSASSIN_ID) and "ASSASSIN" or "MAIN"
-placeTag.TextColor3 = Color3.fromRGB(80, 255, 180)
 placeTag.Parent = main
+if isHidden then
+    placeTag.Text = "HIDDEN"
+    placeTag.TextColor3 = Color3.fromRGB(80, 255, 180)
+else
+    placeTag.Text = "ORIGINAL"
+    placeTag.TextColor3 = Color3.fromRGB(255, 90, 120)
+end
 
 local close = Instance.new("TextButton")
 close.Size = UDim2.fromOffset(28, 28)
@@ -1110,6 +1078,20 @@ local function showServers()
             if hopBtn and hopBtn.Parent then hopBtn.Text = "Low Player Server" end
         end)
     end)
+
+    local tpBtn = Instance.new("TextButton")
+    tpBtn.Size = UDim2.new(1, -16, 0, 40)
+    tpBtn.BackgroundColor3 = Color3.fromRGB(90, 60, 180)
+    tpBtn.Text = "TP Secret Place"
+    tpBtn.TextColor3 = Color3.new(1,1,1)
+    tpBtn.Font = Enum.Font.GothamBold
+    tpBtn.TextSize = 13
+    tpBtn.LayoutOrder = 2
+    tpBtn.Parent = content
+    Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
+    tpBtn.MouseButton1Click:Connect(function()
+        pcall(function() TeleportService:Teleport(HIDDEN_ID, lp) end)
+    end)
 end
 
 local tabs = {
@@ -1293,15 +1275,15 @@ task.spawn(function()
     end
 
     autoFarm = true
-    walkSpeed = 33
+    walkSpeed = 18
     lightweightOn = false
     coinDelay = 0.5
-    coinMode = "Spread"
+    coinMode = "Closest"
     lastCollectTick = tick()
 
     if ready then
         rebuildCoinCache()
-        print("[mm2 coins farm] AutoFarm started: Surface | Speed 33 | CD 0.5 | Spread")
+        print("[mm2 coins farm] AutoFarm started: Surface | Speed 18 | CD 0.5 | Closest")
     else
         warn("[mm2 coins farm] AutoFarm enabled, but character was not ready yet; it will start when your character loads.")
     end
@@ -1359,4 +1341,4 @@ task.spawn(function()
     end
 end)
 
-print("[mm2 coins farm] AutoFarm ON | Surface | speed=33 | mode=Spread")
+print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop to a 2-5 player server every 60s if >8 players")
