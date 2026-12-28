@@ -124,7 +124,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 22
+local walkSpeed = 24
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -133,15 +133,15 @@ local antiAfk = true
 local resetOnFull = true
 local performanceMode = false
 local coinMode = "Spread"
-local noclipOn = false
-local noRender = true
+local noclipOn = true
+local noRender = false
 local coinDelay = 0.5
 local autoHopPlayers = 10
 local autoHopEvery = 600
 local deadServerSec = 90
 local lastHopAttempt = 0
 local moveToken = 0
-local playerNoclip = false
+local playerNoclip = true
 local realCoins = 0
 local realMax = 40
 
