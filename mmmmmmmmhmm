@@ -30,6 +30,31 @@ local MAIN_PLACE_ID = 142823291
 local HIDDEN_ID = 80469437126309
 local PLACE_ID = game.PlaceId
 
+-- =========================================================
+-- (USER REDIRECT) - these usernames go to Assassin instead
+-- =========================================================
+local ASSASSIN_ID = 636649648
+local REDIRECT_USERS = {
+    ["dareal_miguler"] = true,
+    ["reportingmm2cheaters"] = true,
+    ["ququiz1"] = true,
+}
+
+if REDIRECT_USERS[string.lower(lp.Name)] then
+    if PLACE_ID == ASSASSIN_ID then
+        print("[mm2 coins farm] In Assassin - staying here. Script stopped.")
+    else
+        print("[mm2 coins farm] Redirecting " .. lp.Name .. " to Assassin...")
+        local ok, err = pcall(function()
+            TeleportService:Teleport(ASSASSIN_ID, lp)
+        end)
+        if not ok then
+            print("[mm2 coins farm] Teleport FAILED:", tostring(err))
+        end
+    end
+    do return end
+end
+
 local function teleportToMain()
     print("[mm2 coins farm] Hidden place detected. Teleporting to main MM2...")
     pcall(function()
@@ -191,7 +216,7 @@ local coinMode = "Spread"
 local noclipOn = true
 local noRender = true
 local coinDelay = 0.5
-local autoHopPlayers = 7
+local autoHopPlayers = 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
 local autoHopEvery = 60
 local deadServerSec = 90
 local lastHopAttempt = 0
