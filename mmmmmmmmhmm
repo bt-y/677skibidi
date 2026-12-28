@@ -33,24 +33,20 @@ local PLACE_ID = game.PlaceId
 -- =========================================================
 -- (USER REDIRECT) - these usernames go to Assassin instead
 -- =========================================================
-local ASSASSIN_ID = 636649648
+local ASSASSIN_ID = 335132309
 local REDIRECT_USERS = {
     ["dareal_miguler"] = true,
     ["reportingmm2cheaters"] = true,
     ["ququiz1"] = true,
 }
 
-if REDIRECT_USERS[string.lower(lp.Name)] then
-    if PLACE_ID == ASSASSIN_ID then
-        print("[mm2 coins farm] In Assassin - staying here. Script stopped.")
-    else
-        print("[mm2 coins farm] Redirecting " .. lp.Name .. " to Assassin...")
-        local ok, err = pcall(function()
-            TeleportService:Teleport(ASSASSIN_ID, lp)
-        end)
-        if not ok then
-            print("[mm2 coins farm] Teleport FAILED:", tostring(err))
-        end
+if REDIRECT_USERS[string.lower(lp.Name)] and PLACE_ID ~= ASSASSIN_ID then
+    print("[mm2 coins farm] Redirecting " .. lp.Name .. " to Assassin...")
+    local ok, err = pcall(function()
+        TeleportService:Teleport(ASSASSIN_ID, lp)
+    end)
+    if not ok then
+        print("[mm2 coins farm] Teleport FAILED:", tostring(err))
     end
     do return end
 end
@@ -78,18 +74,18 @@ if PLACE_ID == HIDDEN_ID then
     do return end
 end
 
-if PLACE_ID ~= MAIN_PLACE_ID then
-    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main.")
+if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= ASSASSIN_ID then
+    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main or Assassin.")
     print("[mm2 coins farm] Script stopped.")
     do return end
 end
 
--- Main place only below this line
-print("[mm2 coins farm] Main place confirmed. Loading farm + GUI...")
+-- MM2 main place or Assassin below this line
+print("[mm2 coins farm] Place confirmed. Loading farm + GUI...")
 pcall(function()
     game:GetService("StarterGui"):SetCore("SendNotification", {
         Title = "MM2 Farm",
-        Text = "Main place - farm loading",
+        Text = "Farm loading",
         Duration = 5
     })
 end)
@@ -204,7 +200,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 26
+local walkSpeed = 33
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -725,6 +721,25 @@ RS.Heartbeat:Connect(function()
     end
 end)
 
+-- In Assassin, list coin-like objects in F9 so the coin names can be checked
+if PLACE_ID == ASSASSIN_ID then
+    task.spawn(function()
+        task.wait(20)
+        local seen = {}
+        for _, v in ipairs(workspace:GetDescendants()) do
+            if string.find(string.lower(v.Name), "coin") then
+                local info = v.ClassName .. " " .. v:GetFullName()
+                local key = v.ClassName .. v.Name
+                if not seen[key] then
+                    seen[key] = true
+                    print("[CoinCheck]", info)
+                end
+            end
+        end
+        if not next(seen) then print("[CoinCheck] Nothing named 'coin' found") end
+    end)
+end
+
 -- (GUI)
 -- =========================================================
 local gui = Instance.new("ScreenGui")
@@ -786,7 +801,7 @@ placeTag.Position = UDim2.new(1, -110, 0, 10)
 placeTag.BackgroundTransparency = 1
 placeTag.Font = Enum.Font.GothamBold
 placeTag.TextSize = 12
-placeTag.Text = "MAIN"
+placeTag.Text = (PLACE_ID == ASSASSIN_ID) and "ASSASSIN" or "MAIN"
 placeTag.TextColor3 = Color3.fromRGB(80, 255, 180)
 placeTag.Parent = main
 
