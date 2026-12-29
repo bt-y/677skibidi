@@ -1293,9 +1293,9 @@ task.spawn(function()
     end
 
     autoFarm = true
-    walkSpeed = 18
+    walkSpeed = 37
     lightweightOn = false
-    coinDelay = 0.5
+    coinDelay = 0.2
     coinMode = "Closest"
     lastCollectTick = tick()
 
