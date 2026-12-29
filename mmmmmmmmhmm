@@ -193,7 +193,7 @@ local performanceMode = false
 local coinMode = "closest"
 local noclipOn = true
 local noRender = true
-local coinDelay = 0.5
+local coinDelay = 0.2
 local autoHopPlayers = 7
 local autoHopEvery = 60
 local deadServerSec = 90
@@ -1295,13 +1295,13 @@ task.spawn(function()
     autoFarm = true
     walkSpeed = 30
     lightweightOn = false
-    coinDelay = 0.5
+    coinDelay = 0.2
     coinMode = "Closest"
     lastCollectTick = tick()
 
     if ready then
         rebuildCoinCache()
-        print("[mm2 coins farm] AutoFarm started: Surface | Speed 30 | CD 0.5 | Closest")
+        print("[mm2 coins farm] AutoFarm started: Surface | Speed 30 | CD 0.2 | Closest")
     else
         warn("[mm2 coins farm] AutoFarm enabled, but character was not ready yet; it will start when your character loads.")
     end
