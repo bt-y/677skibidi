@@ -1,5 +1,5 @@
 print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Place-gate | Surface | speed 30 | low-server hop")
+print("[mm2 coins farm] Place-gate | Surface | speed 24 | low-server hop")
 
 -- =========================================================
 -- (SERVICES)
@@ -182,7 +182,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 30
+local walkSpeed = 24
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -1293,7 +1293,7 @@ task.spawn(function()
     end
 
     autoFarm = true
-    walkSpeed = 30
+    walkSpeed = 24
     lightweightOn = false
     coinDelay = 0.2
     coinMode = "Closest"
@@ -1301,7 +1301,7 @@ task.spawn(function()
 
     if ready then
         rebuildCoinCache()
-        print("[mm2 coins farm] AutoFarm started: Surface | Speed 30 | CD 0.2 | Closest")
+        print("[mm2 coins farm] AutoFarm started: Surface | Speed 24 | CD 0.2 | Closest")
     else
         warn("[mm2 coins farm] AutoFarm enabled, but character was not ready yet; it will start when your character loads.")
     end
