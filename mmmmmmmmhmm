@@ -182,7 +182,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 22
+local walkSpeed = 24
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -1293,7 +1293,7 @@ task.spawn(function()
     end
 
     autoFarm = true
-    walkSpeed = 22
+    walkSpeed = 24
     lightweightOn = false
     coinDelay = 0.5
     coinMode = "Closest"
