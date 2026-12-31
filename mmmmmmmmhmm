@@ -588,6 +588,10 @@ end
 -- returns: reached (bool), newTarget (coin or nil)
 -- Sleeping mode: lie flat at coin height (false = stand above the coin)
 local LIE_DOWN = true
+-- Speed boost: +2 each time the coin you're heading for is taken, reset on collect
+local BOOST_STEP = 2
+local BOOST_MAX_SPEED = 26
+local speedBoost = 0
 local LIE_ROT = CFrame.Angles(math.rad(90), 0, 0)
 
 local function moveSurfaceInner(root, target, speed)
@@ -609,6 +613,7 @@ local function moveSurfaceInner(root, target, speed)
     while root and root.Parent do
         if myToken ~= moveToken then return false, nil end
         if not coinStillValid(target) then
+            speedBoost = speedBoost + BOOST_STEP
             visitedCoins[target] = true
             local better = findBetterCoin(root, nil, math.huge)
             return false, better
@@ -685,12 +690,13 @@ local function goToCoin(root, hum, coin, speed)
             hum.AutoRotate = not LIE_DOWN
         end
         moveToken = moveToken + 1
-        local reached, newT = moveSurface(root, current, speed)
+        local reached, newT = moveSurface(root, current, math.min(speed + speedBoost, math.max(speed, BOOST_MAX_SPEED)))
         if newT and newT ~= current then
             current = newT
         elseif reached then
             -- touch from the hover position (no snapping down into the floor)
             touchCoin(current, root)
+            speedBoost = 0
             if current then visitedCoins[current] = true end
             return true
         else
@@ -1156,6 +1162,7 @@ if coinRemote then
 end
 if coinRemote then
     coinRemote.OnClientEvent:Connect(function(_, cur, max)
+        speedBoost = 0 -- collected a coin: back to normal speed
         if typeof(cur) == "number" then realCoins = cur end
         if typeof(max) == "number" then realMax = max end
         if cur and max and cur >= max then
