@@ -610,6 +610,7 @@ local function moveSurfaceInner(root, target, speed)
     local duration = math.clamp(dist / speed, 0.08, 4)
     local t0 = tick()
     local myToken = moveToken
+    local lastSearch = 0
     while root and root.Parent do
         if myToken ~= moveToken then return false, nil end
         if not coinStillValid(target) then
@@ -620,7 +621,11 @@ local function moveSurfaceInner(root, target, speed)
         end
         dest = coinPos(target) + hoverOffset
         local remaining = (dest - root.Position).Magnitude
-        local better = findBetterCoin(root, target, remaining)
+        local better = nil
+        if tick() - lastSearch >= 0.1 then -- search 10x a second, not every frame
+            lastSearch = tick()
+            better = findBetterCoin(root, target, remaining)
+        end
         if better then
             return false, better
         end
@@ -1376,3 +1381,24 @@ task.spawn(function()
 end)
 
 print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop to a 2-5 player server every 60s if >8 players")
+
+-- Hide (not delete) the game's loading screen
+task.spawn(function()
+    local function hide(gui)
+        if gui:IsA("ScreenGui") and gui.Name:lower():find("loading") then
+            gui.Enabled = false
+            gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+                if gui.Enabled then gui.Enabled = false end
+            end)
+            print("[Loading] Hidden:", gui.Name)
+        end
+    end
+    local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+    for _, g in ipairs(pg:GetChildren()) do hide(g) end
+    pg.ChildAdded:Connect(hide)
+end)
+
+-- Lower FPS cap to save CPU when running several accounts
+if type(setfpscap) == "function" then
+    pcall(setfpscap, 30)
+end
