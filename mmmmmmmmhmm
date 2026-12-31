@@ -586,15 +586,20 @@ end
 
 -- Surface move: CFrame path above coin.
 -- returns: reached (bool), newTarget (coin or nil)
+-- Sleeping mode: lie flat at coin height (false = stand above the coin)
+local LIE_DOWN = true
+local LIE_ROT = CFrame.Angles(math.rad(90), 0, 0)
+
 local function moveSurfaceInner(root, target, speed)
     if not root or not root.Parent or not target then return false, nil end
     speed = math.clamp(tonumber(speed) or walkSpeed or 16, 5, 300) -- was capped at 28
-    local hoverOffset = Vector3.new(0, COIN_HOVER, 0)
+    local hoverOffset = Vector3.new(0, LIE_DOWN and 0 or COIN_HOVER, 0)
+    local rot = LIE_DOWN and LIE_ROT or CFrame.new()
     local dest = coinPos(target) + hoverOffset
     local startPos = root.Position
     local dist = (dest - startPos).Magnitude
     if dist < 3.5 then
-        root.CFrame = CFrame.new(dest)
+        root.CFrame = CFrame.new(dest) * rot
         root.AssemblyLinearVelocity = Vector3.zero
         return true, nil
     end
@@ -616,7 +621,7 @@ local function moveSurfaceInner(root, target, speed)
         end
         local alpha = math.min((tick() - t0) / duration, 1)
         local s = alpha * alpha * (3 - 2 * alpha)
-        root.CFrame = CFrame.new(startPos:Lerp(dest, s))
+        root.CFrame = CFrame.new(startPos:Lerp(dest, s)) * rot
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         if alpha >= 1 then return true, nil end
@@ -677,7 +682,7 @@ local function goToCoin(root, hum, coin, speed)
         if hum then
             hum.PlatformStand = false
             hum.Sit = false
-            hum.AutoRotate = true
+            hum.AutoRotate = not LIE_DOWN
         end
         moveToken = moveToken + 1
         local reached, newT = moveSurface(root, current, speed)
