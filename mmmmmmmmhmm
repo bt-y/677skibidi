@@ -1236,7 +1236,11 @@ task.spawn(function()
                 local cd = tonumber(coinDelay) or 0.5
                 if cd < 0.05 then cd = 0.05 end
                 if cd > 5 then cd = 5 end
+                -- hold in place while waiting, or noclip lets gravity drop you
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.Anchored = true
                 task.wait(cd)
+                root.Anchored = false
             else
                 task.wait(0.15)
             end
