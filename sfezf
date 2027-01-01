@@ -15,16 +15,23 @@ local failCount = 0
 local MAX_FAILS = 3 -- stop the loop after this many failed opens in a row (e.g. out of currency)
 
 local function openOnce()
-    local ok, err = pcall(function()
-        Event:FireServer(unpack(ARGS))
+    -- OpenCrate is a RemoteFunction: must use InvokeServer, and its return
+    -- value tells us whether the server actually opened/paid for a crate.
+    local ok, result = pcall(function()
+        return Event:InvokeServer(unpack(ARGS))
     end)
-    if ok then
+    if ok and result then
         failCount = 0
+        return true
     else
         failCount = failCount + 1
-        warn("[Box] FireServer failed:", err)
+        if not ok then
+            warn("[Box] InvokeServer error:", result)
+        else
+            warn("[Box] Server returned no result (likely out of currency or invalid args)")
+        end
+        return false
     end
-    return ok
 end
 
 local function startLoop()
