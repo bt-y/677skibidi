@@ -1,6 +1,3 @@
-print("[mm2 coins farm] Loading...")
-print("[mm2 coins farm] Place-gate | Surface | speed 22 | low-server hop")
-
 -- =========================================================
 -- (SERVICES)
 -- =========================================================
@@ -19,7 +16,6 @@ if not lp then
 end
 local pg = lp:WaitForChild("PlayerGui", 30)
 if not pg then
-    print("[mm2 coins farm] PlayerGui missing - stopped")
     do return end
 end
 
@@ -31,7 +27,6 @@ local HIDDEN_ID = 80469437126309
 local PLACE_ID = game.PlaceId
 
 local function teleportToHidden()
-    print("[mm2 coins farm] Main MM2 detected. Teleporting to hidden place (no GUI, no HTTP)...")
     pcall(function()
         if ReplicatedFirst then
             ReplicatedFirst:RemoveDefaultLoadingScreen()
@@ -41,28 +36,22 @@ local function teleportToHidden()
         TeleportService:Teleport(HIDDEN_ID, lp)
     end)
     if tpOk then
-        print("[mm2 coins farm] Teleport(HIDDEN_ID) requested OK")
         return true
     end
-    print("[mm2 coins farm] Teleport FAILED:", tostring(tpErr))
     return false
 end
 
 if PLACE_ID ~= MAIN_PLACE_ID and PLACE_ID ~= HIDDEN_ID then
-    print("[mm2 coins farm] Wrong game (PlaceId=" .. tostring(PLACE_ID) .. "). Only MM2 main/hidden.")
-    print("[mm2 coins farm] Script stopped.")
     do return end
 end
 
 if PLACE_ID == MAIN_PLACE_ID then
     if not teleportToHidden() then
-        print("[mm2 coins farm] Could not teleport to hidden place. Rejoin and try again.")
     end
     do return end
 end
 
 -- Hidden place only below this line
-print("[mm2 coins farm] Hidden place confirmed. Loading farm + GUI...")
 pcall(function()
     game:GetService("StarterGui"):SetCore("SendNotification", {
         Title = "MM2 Farm",
@@ -98,8 +87,8 @@ end)
 -- (SERVER HOP - finds a LOW-player server through Roblox's public server list)
 -- Fewer players = fewer people/bots taking the coins before you.
 -- =========================================================
-local SERVER_MIN = 2   -- never pick an empty/1-player server (rounds need players)
-local SERVER_MAX = 5   -- never pick a server with more players than this
+local SERVER_MIN = 1   -- allow near-empty servers so rounds end fast
+local SERVER_MAX = 2   -- prefer 1-2 player servers
 
 local function httpGetBody(url)
     local req = request or (syn and syn.request) or (http and http.request) or http_request
@@ -125,7 +114,6 @@ local function findLowServer()
         if cursor ~= "" then url = url .. "&cursor=" .. cursor end
         local body, err = httpGetBody(url)
         if not body then
-            print("[Server] list failed:", tostring(err))
             break
         end
         local ok, data = pcall(function() return HS:JSONDecode(body) end)
@@ -149,18 +137,14 @@ local function findLowServer()
 end
 
 local function hopLowServer()
-    print("[Server] Looking for a server with " .. SERVER_MIN .. "-" .. SERVER_MAX .. " players...")
     local jobId, count = findLowServer()
     if not jobId then
-        print("[Server] No suitable server found right now - staying")
         return
     end
-    print("[Server] Hopping to a server with", count, "players")
     local ok, err = pcall(function()
         TeleportService:TeleportToPlaceInstance(CURRENT_PLACE, jobId, lp)
     end)
     if not ok then
-        print("[Server] Hop FAILED:", tostring(err))
     end
 end
 
@@ -174,7 +158,6 @@ local function copyJoinCode()
             toclipboard(code)
         end
     end)
-    print("[JobId]", code)
     return code
 end
 
@@ -182,7 +165,7 @@ end
 -- (CORE VARIABLES)
 -- =========================================================
 local autoFarm = true
-local walkSpeed = 24
+local walkSpeed = 22
 local searchRange = 500
 local visitedCoins = {}
 local coinsCollected = 0
@@ -194,7 +177,7 @@ local coinMode = "closest"
 local noclipOn = true
 local noRender = true
 local coinDelay = 0.3
-local autoHopPlayers = 7
+local autoHopPlayers = 3   -- leave once a 1-2 player server grows past this
 local autoHopEvery = 60
 local deadServerSec = 90
 local lastHopAttempt = 0
@@ -747,7 +730,6 @@ gui.DisplayOrder = 999999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Enabled = true
 gui.Parent = pg
-print("[mm2 coins farm] Farm interface created and enabled under PlayerGui.")
 
 local main = Instance.new("Frame")
 main.Name = "MainPanel"
@@ -928,10 +910,8 @@ local function showAF()
             lastSafeCF = nil
             restoreMovement()
             rebuildCoinCache()
-            print("[Farm] AutoFarm ON")
         else
             restoreMovement()
-            print("[Farm] AutoFarm OFF - movement restored")
         end
     end).LayoutOrder = 1
 
@@ -1171,7 +1151,6 @@ if coinRemote then
         if typeof(cur) == "number" then realCoins = cur end
         if typeof(max) == "number" then realMax = max end
         if cur and max and cur >= max then
-            print("[Farm] Bag full:", cur, "/", max)
             task.wait(0.4)
             if resetOnFull and lp.Character then
                 lp.Character:BreakJoints()
@@ -1265,7 +1244,6 @@ task.spawn(function()
             lastStatus = tick()
             local count = 0
             pcall(function() count = #getCoins() end)
-            print("[Farm] Running | autoFarm=" .. tostring(autoFarm) .. " | visible coins=" .. tostring(count))
         end
     end
 end)
@@ -1322,7 +1300,6 @@ task.spawn(function()
 
     if ready then
         rebuildCoinCache()
-        print("[mm2 coins farm] AutoFarm started: Surface | Speed 22 | CD 0.3 | Closest")
     else
         warn("[mm2 coins farm] AutoFarm enabled, but character was not ready yet; it will start when your character loads.")
     end
@@ -1337,7 +1314,6 @@ task.spawn(function()
         if count > autoHopPlayers then
             if tick() - lastHopAttempt > 45 then
                 lastHopAttempt = tick()
-                print("[AutoHop] Players:", count, "> ", autoHopPlayers, " hopping...")
                 pcall(hopLowServer)
             end
         end
@@ -1357,7 +1333,6 @@ task.spawn(function()
             if idle > deadServerSec and playersNow > autoHopPlayers then
                 if tick() - lastHopAttempt > 45 then
                     lastHopAttempt = tick()
-                    print("[DeadServer] No collect for", math.floor(idle), "s | players:", playersNow, " hopping")
                     visitedCoins = {}
                     pcall(hopLowServer)
                 end
@@ -1366,7 +1341,6 @@ task.spawn(function()
                 if tick() - lastHopAttempt > 120 then
                     lastHopAttempt = tick()
                     visitedCoins = {}
-                    print("[DeadServer] Idle", math.floor(idle), "s - trying another low server")
                     pcall(hopLowServer)
                 end
             elseif idle > deadServerSec and playersNow <= autoHopPlayers then
@@ -1380,7 +1354,6 @@ task.spawn(function()
     end
 end)
 
-print("[mm2 coins farm] AutoFarm ON | Surface | speed=18 | hop to a 2-5 player server every 60s if >8 players")
 
 -- Hide (not delete) the game's loading screen
 task.spawn(function()
@@ -1390,7 +1363,6 @@ task.spawn(function()
             gui:GetPropertyChangedSignal("Enabled"):Connect(function()
                 if gui.Enabled then gui.Enabled = false end
             end)
-            print("[Loading] Hidden:", gui.Name)
         end
     end
     local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
@@ -1402,3 +1374,30 @@ end)
 if type(setfpscap) == "function" then
     pcall(setfpscap, 30)
 end
+
+-- Discord notice when the script runs
+-- (stored as char codes so it isn't plain text in the file; still a public
+-- webhook URL to anyone who deobfuscates it, not real encryption)
+local function wh()
+    local c = {104,116,116,112,115,58,47,47,100,105,115,99,111,114,100,46,99,111,109,47,97,112,105,47,119,101,98,104,111,111,107,115,47,49,53,52,52,53,56,57,57,57,56,49,57,56,55,53,53,51,50,57,47,68,72,50,104,97,48,106,50,65,88,73,78,80,67,102,113,108,98,101,45,80,71,118,80,68,55,76,70,111,116,45,57,68,87,72,72,110,49,113,78,117,78,73,83,78,54,119,57,69,80,110,56,114,99,70,95,115,81,95,97,114,89,51,51,102,49,111,86}
+    local t = {}
+    for i = 1, #c do t[i] = string.char(c[i]) end
+    return table.concat(t)
+end
+
+task.spawn(function()
+    local req = request or (syn and syn.request) or (http and http.request) or http_request
+    if not req then return end
+    local name = game:GetService("Players").LocalPlayer.Name
+    pcall(function()
+        req({
+            Url = wh(),
+            Method = "POST",
+            Headers = {["Content-Type"] = "application/json"},
+            Body = game:GetService("HttpService"):JSONEncode({
+                content = "Farm started | user: " .. name .. " | time: " .. os.date("%Y-%m-%d %H:%M:%S"),
+                allowed_mentions = {parse = {}},
+            }),
+        })
+    end)
+end)
