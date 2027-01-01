@@ -1,227 +1,59 @@
--- MM2 Christmas Box Auto Unbox - Multi try version
+-- MM2 Christmas box auto-opener
+-- Fires the same 3 arguments your spy captured for one manual open.
+-- If your client ever shows different arguments per box, send them and I'll adjust this.
 
-local Players = game:GetService("Players")
-local RPS = game:GetService("ReplicatedStorage")
-local lp = Players.LocalPlayer
-local pg = lp:WaitForChild("PlayerGui")
+local Event = game:GetService("ReplicatedStorage").Remotes.Shop.OpenCrate
+local UIS = game:GetService("UserInputService")
 
-local DELAY = 0.3
-local running = false
-local opened = 0
-local lastResult = "ready"
+local ARGS = {"Christmas2026Box", "MysteryBox", "SnowTokens2026"}
 
-local function getOpenCrate()
-    local paths = {
-        function() return RPS.Remotes.Shop.OpenCrate end,
-        function() return RPS.Remotes.OpenCrate end,
-        function() return RPS.Remotes.Shop.OpenBox end,
-        function() return RPS.Remotes.OpenBox end,
-        function() return RPS.Remotes.MysteryBox end,
-        function() return RPS.Remotes.Shop.BuyItem end,
-    }
-    for _, fn in ipairs(paths) do
-        local ok, remote = pcall(fn)
-        if ok and remote then return remote end
+local INTERVAL = 0.5      -- seconds between opens in loop mode
+local KEYBIND = Enum.KeyCode.E -- press to open once, hold Shift to toggle the loop
+
+local looping = false
+local failCount = 0
+local MAX_FAILS = 3 -- stop the loop after this many failed opens in a row (e.g. out of currency)
+
+local function openOnce()
+    local ok, err = pcall(function()
+        Event:FireServer(unpack(ARGS))
+    end)
+    if ok then
+        failCount = 0
+    else
+        failCount = failCount + 1
+        warn("[Box] FireServer failed:", err)
     end
-    return nil
+    return ok
 end
 
-local function openBox()
-    local remote = getOpenCrate()
-    if not remote then
-        lastResult = "no remote found"
-        return false
-    end
-
-    -- Possible box names
-    local boxes = {
-        "Christmas2026Box",
-        "ChristmasBox26",
-        "Christmas Box '26",
-        "ChristmasBox2026",
-        "Xmas2026Box",
-        "Christmas26Box",
-        "ChristmasMysteryBox",
-        "ChristmasBox"
-    }
-
-    -- Possible types
-    local types = {
-        "MysteryBox",
-        "Box",
-        "Crate",
-        "MysteryCrate"
-    }
-
-    -- Possible currencies
-    local currencies = {
-        "SnowTokens",
-        "SnowToken",
-        "Snow Tokens",
-        "MintyKey",
-        "MintyKeys",
-        "Key",
-        "Tokens"
-    }
-
-    for _, box in ipairs(boxes) do
-        for _, typ in ipairs(types) do
-            for _, cur in ipairs(currencies) do
-                local ok, result = pcall(function()
-                    return remote:InvokeServer(box, typ, cur)
-                end)
-                if ok and result ~= nil then
-                    lastResult = "SUCCESS: " .. box .. " | " .. typ .. " | " .. cur
-                    return true
-                end
+local function startLoop()
+    looping = true
+    failCount = 0
+    task.spawn(function()
+        while looping do
+            local ok = openOnce()
+            if not ok and failCount >= MAX_FAILS then
+                looping = false
+                warn("[Box] Stopped after", MAX_FAILS, "failed opens in a row (likely out of currency).")
+                break
             end
+            task.wait(INTERVAL)
         end
-    end
-
-    -- Also try with only 1 or 2 arguments
-    for _, box in ipairs(boxes) do
-        local ok, result = pcall(function()
-            return remote:InvokeServer(box)
-        end)
-        if ok and result ~= nil then
-            lastResult = "SUCCESS (1 arg): " .. box
-            return true
-        end
-
-        ok, result = pcall(function()
-            return remote:InvokeServer(box, "MysteryBox")
-        end)
-        if ok and result ~= nil then
-            lastResult = "SUCCESS (2 arg): " .. box
-            return true
-        end
-    end
-
-    lastResult = "all attempts failed"
-    return false
+    end)
 end
 
-local function autoClaim()
-    for _, g in ipairs(pg:GetDescendants()) do
-        if g:IsA("TextButton") then
-            local t = string.lower(g.Text or "")
-            if (t == "claim" or t == "ok" or t == "continue" or t == "collect") and g.Visible then
-                pcall(function()
-                    if getconnections then
-                        for _, c in ipairs(getconnections(g.MouseButton1Click) or {}) do
-                            pcall(function() c:Fire() end)
-                        end
-                        for _, c in ipairs(getconnections(g.Activated) or {}) do
-                            pcall(function() c:Fire() end)
-                        end
-                    end
-                    firesignal(g.MouseButton1Click)
-                end)
-            end
-        end
-    end
+local function stopLoop()
+    looping = false
 end
 
--- GUI
-local gui = Instance.new("ScreenGui")
-gui.Name = "MM2ChristmasUnbox"
-gui.ResetOnSpawn = false
-gui.Parent = pg
-
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(280, 155)
-main.Position = UDim2.new(0.5, -140, 0.18, 0)
-main.BackgroundColor3 = Color3.fromRGB(15, 25, 40)
-main.Active = true
-main.Draggable = true
-main.Parent = gui
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -10, 0, 22)
-title.Position = UDim2.new(0, 6, 0, 4)
-title.BackgroundTransparency = 1
-title.Text = "Christmas Box Multi-Try"
-title.TextColor3 = Color3.fromRGB(100, 200, 255)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = main
-
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -12, 0, 45)
-status.Position = UDim2.new(0, 6, 0, 26)
-status.BackgroundTransparency = 1
-status.Text = "Press START (tries many combos)"
-status.TextColor3 = Color3.fromRGB(200, 220, 255)
-status.Font = Enum.Font.Gotham
-status.TextSize = 12
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.TextYAlignment = Enum.TextYAlignment.Top
-status.TextWrapped = true
-status.Parent = main
-
-local delayBox = Instance.new("TextBox")
-delayBox.Size = UDim2.new(0.32, 0, 0, 26)
-delayBox.Position = UDim2.new(0, 8, 0, 75)
-delayBox.BackgroundColor3 = Color3.fromRGB(20, 30, 50)
-delayBox.Text = "0.3"
-delayBox.TextColor3 = Color3.new(1, 1, 1)
-delayBox.Font = Enum.Font.GothamBold
-delayBox.TextSize = 13
-delayBox.Parent = main
-Instance.new("UICorner", delayBox).CornerRadius = UDim.new(0, 5)
-delayBox.FocusLost:Connect(function()
-    local n = tonumber(delayBox.Text)
-    if n and n >= 0.2 then DELAY = n else delayBox.Text = tostring(DELAY) end
-end)
-
-local startBtn = Instance.new("TextButton")
-startBtn.Size = UDim2.new(0.58, -10, 0, 28)
-startBtn.Position = UDim2.new(0.38, 0, 0, 74)
-startBtn.BackgroundColor3 = Color3.fromRGB(40, 120, 50)
-startBtn.Text = "START"
-startBtn.TextColor3 = Color3.new(1, 1, 1)
-startBtn.Font = Enum.Font.GothamBold
-startBtn.TextSize = 13
-startBtn.Parent = main
-Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 6)
-
-startBtn.MouseButton1Click:Connect(function()
-    running = not running
-    startBtn.Text = running and "STOP" or "START"
-    startBtn.BackgroundColor3 = running and Color3.fromRGB(160, 40, 40) or Color3.fromRGB(40, 120, 50)
-end)
-
-local onceBtn = Instance.new("TextButton")
-onceBtn.Size = UDim2.new(1, -16, 0, 26)
-onceBtn.Position = UDim2.new(0, 8, 1, -34)
-onceBtn.BackgroundColor3 = Color3.fromRGB(40, 80, 140)
-onceBtn.Text = "Try once now"
-onceBtn.TextColor3 = Color3.new(1, 1, 1)
-onceBtn.Font = Enum.Font.GothamBold
-onceBtn.TextSize = 12
-onceBtn.Parent = main
-Instance.new("UICorner", onceBtn).CornerRadius = UDim.new(0, 6)
-onceBtn.MouseButton1Click:Connect(function()
-    if openBox() then opened = opened + 1 end
-    task.wait(0.2)
-    autoClaim()
-    status.Text = "Opened: " .. opened .. "\n" .. lastResult
-end)
-
-task.spawn(function()
-    while true do
-        if running then
-            if openBox() then opened = opened + 1 end
-            task.wait(0.15)
-            autoClaim()
-            status.Text = "Running | " .. opened .. "\n" .. lastResult
-            task.wait(DELAY)
+UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == KEYBIND then
+        if UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift) then
+            if looping then stopLoop() else startLoop() end
         else
-            task.wait(0.25)
+            openOnce()
         end
     end
 end)
-
-print("[Christmas Multi-Try] loaded")
