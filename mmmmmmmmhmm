@@ -88,7 +88,7 @@ end)
 -- Fewer players = fewer people/bots taking the coins before you.
 -- =========================================================
 local SERVER_MIN = 1   -- allow near-empty servers so rounds end fast
-local SERVER_MAX = 2   -- prefer 1-2 player servers
+local SERVER_MAX = 9   -- prefer 1-2 player servers
 
 local function httpGetBody(url)
     local req = request or (syn and syn.request) or (http and http.request) or http_request
@@ -177,7 +177,7 @@ local coinMode = "closest"
 local noclipOn = true
 local noRender = true
 local coinDelay = 0.3
-local autoHopPlayers = 3   -- leave once a 1-2 player server grows past this
+local autoHopPlayers = 9   -- leave once a 1-2 player server grows past this
 local autoHopEvery = 900
 local deadServerSec = 90
 local lastHopAttempt = 0
