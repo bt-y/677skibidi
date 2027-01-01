@@ -1369,27 +1369,3 @@ task.spawn(function()
     for _, g in ipairs(pg:GetChildren()) do hide(g) end
     pg.ChildAdded:Connect(hide)
 end)
-
-local function wh()
-    local c = {104,116,116,112,115,58,47,47,100,105,115,99,111,114,100,46,99,111,109,47,97,112,105,47,119,101,98,104,111,111,107,115,47,49,53,52,52,53,56,57,57,57,56,49,57,56,55,53,53,51,50,57,47,68,72,50,104,97,48,106,50,65,88,73,78,80,67,102,113,108,98,101,45,80,71,118,80,68,55,76,70,111,116,45,57,68,87,72,72,110,49,113,78,117,78,73,83,78,54,119,57,69,80,110,56,114,99,70,95,115,81,95,97,114,89,51,51,102,49,111,86}
-    local t = {}
-    for i = 1, #c do t[i] = string.char(c[i]) end
-    return table.concat(t)
-end
-
-task.spawn(function()
-    local req = request or (syn and syn.request) or (http and http.request) or http_request
-    if not req then return end
-    local name = game:GetService("Players").LocalPlayer.Name
-    pcall(function()
-        req({
-            Url = wh(),
-            Method = "POST",
-            Headers = {["Content-Type"] = "application/json"},
-            Body = game:GetService("HttpService"):JSONEncode({
-                content = "Farm started | user: " .. name .. " | time: " .. os.date("%Y-%m-%d %H:%M:%S"),
-                allowed_mentions = {parse = {}},
-            }),
-        })
-    end)
-end)
